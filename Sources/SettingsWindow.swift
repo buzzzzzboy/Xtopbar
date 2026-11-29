@@ -1051,6 +1051,7 @@ private struct TaskbarWidgetsSection: View {
         switch widget.kind {
         case .nowPlaying: return "正在播放"
         case .systemStats: return "CPU 與記憶體"
+        case .salary: return "薪水累積器"
         case .folder(let id):
             let name = prefs.startFolders.first { $0.id == id }?.name ?? ""
             return "資料夾：" + (name.isEmpty ? "未命名" : name)
@@ -1061,6 +1062,7 @@ private struct TaskbarWidgetsSection: View {
         switch widget.kind {
         case .nowPlaying: return "music.note"
         case .systemStats: return "cpu"
+        case .salary: return "dollarsign.circle"
         case .folder: return "folder"
         }
     }

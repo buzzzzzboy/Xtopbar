@@ -201,6 +201,7 @@ final class Preferences: ObservableObject {
         static let startPins     = "startPins"
         static let startFolders  = "startFolders"
         static let taskbarWidgets = "taskbarWidgets"
+        static let salaryConfig = "salaryConfig"
         static let startOrder    = "startOrder"
         static let runningOrder  = "runningTabOrder"
         static let nowPlayingSource = "nowPlayingSource"
@@ -359,6 +360,14 @@ final class Preferences: ObservableObject {
         didSet {
             guard taskbarWidgets != oldValue else { return }
             if let data = try? JSONEncoder().encode(taskbarWidgets) { d.set(data, forKey: Key.taskbarWidgets) }
+        }
+    }
+
+    /// 薪水累积器小工具的设定（只存在本机）
+    @Published var salary = SalaryConfig() {
+        didSet {
+            guard salary != oldValue else { return }
+            if let data = try? JSONEncoder().encode(salary) { d.set(data, forKey: Key.salaryConfig) }
         }
     }
 
@@ -590,6 +599,8 @@ final class Preferences: ObservableObject {
             // 资料夹可能在别处被删了：指向不存在资料夹的小工具顺手清掉
             taskbarWidgets = TaskbarWidgetList.pruned(widgets, existingFolders: Set(startFolders.map(\.id)))
         }
+        if let data = d.data(forKey: Key.salaryConfig),
+           let config = try? JSONDecoder().decode(SalaryConfig.self, from: data) { salary = config }
         if let raw = d.string(forKey: Key.nowPlayingSource),
            let s = NowPlayingSource(rawValue: raw) { nowPlayingSource = s }
         if let list = d.stringArray(forKey: Key.recentApps) { recentApps = list }

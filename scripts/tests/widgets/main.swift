@@ -220,5 +220,15 @@ do {
          check(d?.monthlySalary == 50000 && d?.currency == "NT$" && d?.workdays == [2,3,4,5,6], "decodeMissingFields") }
 }
 
+do {
+    func sw(_ t: CGFloat) -> CGFloat { TaskbarWidgetMetrics.width(.salary, iconOnly: false, barBaseHeight: 42,
+                                                                 folderName: nil, salaryTextWidth: t) }
+    check(sw(120) - sw(80) == 40, "salaryWidthFollowsSalaryDigits")
+    check(TaskbarWidgetMetrics.width(.salary, iconOnly: true, barBaseHeight: 42, folderName: nil) == 42, "salaryIconOnlyWidth")
+    check(TaskbarWidgetList.needsRelayout(for: .salary, widgets: [w(.salary, .afterBar)]), "needsRelayoutSalary")
+    check(!TaskbarWidgetList.needsRelayout(for: .salary, widgets: [w(.nowPlaying, .afterBar)]), "noRelayoutWithoutSalary")
+    check(!TaskbarWidgetList.canAdd(.salary, to: [w(.salary, .afterBar)]), "salaryOnlyOnce")
+}
+
 if failures > 0 { print("\(failures) FAILED"); exit(1) }
 print("ALL PASS")

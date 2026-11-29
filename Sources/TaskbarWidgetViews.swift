@@ -15,7 +15,7 @@ enum TaskbarWidgets {
     static func isVisible(_ widget: TaskbarWidget) -> Bool {
         switch widget.kind {
         case .nowPlaying: return NowPlaying.shared.playerRunning
-        case .systemStats, .folder: return true
+        case .systemStats, .folder, .salary: return true
         }
     }
 
@@ -145,6 +145,8 @@ struct TaskbarWidgetContent: View {
             NowPlayingWidgetView(widget: widget, catalog: catalog, prefs: prefs)
         case .systemStats:
             SystemStatsWidgetView(catalog: catalog, prefs: prefs)
+        case .salary:
+            EmptyView()
         case .folder(let id):
             FolderWidgetView(folderID: id, catalog: catalog, prefs: prefs)
         }

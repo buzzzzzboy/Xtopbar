@@ -26,6 +26,8 @@ enum TaskbarWidgetSlot: String, Codable, CaseIterable, Identifiable {
 struct TaskbarWidget: Codable, Identifiable, Equatable {
     enum Kind: Codable, Equatable {
         case nowPlaying, systemStats
+        /// 薪水累积器（设定在 `Preferences.salary`）
+        case salary
         /// 指向开始菜单的 `StartFolder.id`
         case folder(UUID)
     }
@@ -94,9 +96,10 @@ enum TaskbarWidgetMetrics {
     ///   - hasTrack: 正在播放有没有曲目。没有就缩成「播放器图标 + ▶」一小颗
     ///   - titleWidth: 歌名量出来的宽（未缩放），超过 `nowPlayingTitleCap` 按上限算；nil = 按上限
     ///   - nameWidth: 资料夹名字量出来的宽（未缩放），超过 `folderNameCap` 按上限算；nil = 按字数粗估
+    ///   - salaryTextWidth: 薪水累积器最长字串（`SalaryMath.widthSample`）量出来的宽；整个月固定，数字跳动不变宽
     static func width(_ kind: TaskbarWidget.Kind, iconOnly: Bool, barBaseHeight: CGFloat,
                       folderName: String?, hasTrack: Bool = true, titleWidth: CGFloat? = nil,
-                      nameWidth: CGFloat? = nil) -> CGFloat {
+                      nameWidth: CGFloat? = nil, salaryTextWidth: CGFloat? = nil) -> CGFloat {
         switch kind {
         case .nowPlaying:
             if !hasTrack { return iconOnly ? 16 + 30 + 6 + 14 : 16 + 18 + 6 + 14 + 4 }
@@ -108,6 +111,10 @@ enum TaskbarWidgetMetrics {
         case .systemStats:
             // 两组「标签 + 100% + 迷你横条 24」；只显示图标 = 两条竖条
             return iconOnly ? (barBaseHeight * 0.8).rounded() : 150
+        case .salary:
+            if iconOnly { return barBaseHeight }
+            // 左右内距 8+8 + 图标（0.5 个条高）+ 间距 6 + 金额
+            return 16 + (barBaseHeight * 0.5).rounded() + 6 + ceil(salaryTextWidth ?? 120)
         case .folder:
             if iconOnly { return barBaseHeight }
             // 左右内距 8+8 + 图标（0.6 个条高）+ 间距 6 + 名字
@@ -148,7 +155,7 @@ enum TaskbarWidgetList {
     }
 
     /// 什么变了会影响小工具的宽度 / 显示
-    enum Change { case widgets, player, track, folderNames }
+    enum Change { case widgets, player, track, folderNames, salary }
 
     /// 这次变化要不要重排条：没有对应的小工具就不动（没开小工具的使用者换歌、改资料夹名都不该重排）
     static func needsRelayout(for change: Change, widgets: [TaskbarWidget]) -> Bool {
@@ -157,6 +164,8 @@ enum TaskbarWidgetList {
             return true
         case .player, .track:
             return widgets.contains { $0.kind == .nowPlaying }
+        case .salary:
+            return widgets.contains { $0.kind == .salary }
         case .folderNames:
             return widgets.contains { if case .folder = $0.kind { return true } else { return false } }
         }

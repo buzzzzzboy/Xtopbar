@@ -500,13 +500,16 @@ final class TabBarController: TabBarHost {
 
         // 小工具加 / 删 / 换槽、正在播放的播放器开 / 关、换歌（宽度跟着歌名走）、资料夹改名：
         // 宽度变了，重新判断合并、重算条宽。没有对应的小工具就不重排
-        Publishers.Merge4(
+        Publishers.Merge5(
             prefs.$taskbarWidgets.dropFirst().removeDuplicates().map { _ in TaskbarWidgetList.Change.widgets },
             NowPlaying.shared.$playerRunning.dropFirst().removeDuplicates().map { _ in TaskbarWidgetList.Change.player },
             NowPlaying.shared.$track.map { $0?.title }.removeDuplicates().dropFirst()
                 .map { _ in TaskbarWidgetList.Change.track },
             prefs.$startFolders.map { $0.map(\.name) }.removeDuplicates().dropFirst()
-                .map { _ in TaskbarWidgetList.Change.folderNames })
+                .map { _ in TaskbarWidgetList.Change.folderNames },
+            // 薪水累积器：只有月薪位数 / 币别 / 小数位数改了才变宽；切换今天 / 本月、隐藏金额都不重排
+            prefs.$salary.map(SalaryMath.widthSample).removeDuplicates().dropFirst()
+                .map { _ in TaskbarWidgetList.Change.salary })
             .receive(on: RunLoop.main)
             .sink { [weak self] change in
                 guard let self,
@@ -1408,6 +1411,8 @@ final class TabBarController: TabBarHost {
             if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.ActivityMonitor") {
                 NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
             }
+        case .salary:
+            break
         case .folder(let id):
             // 小工具在屏幕上的位置（命中区域是窗口坐标，原点左上）
             guard let r = catalog.tabFrames[widget.hitID] else { return }
