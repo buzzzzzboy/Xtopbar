@@ -980,6 +980,69 @@ private struct HotKeyRecorder: View {
     }
 }
 
+/// 薪水累积器的设定（在「工作列小工具」清单里加了它才出现）：月薪、币别、上下班、午休、上班日、小数位数
+private struct SalarySettings: View {
+    @ObservedObject var prefs: Preferences
+    @State private var expanded = true
+
+    /// 一 二 三 四 五 六 日 → Calendar weekday
+    private static let weekdays: [(String, Int)] = [("一", 2), ("二", 3), ("三", 4), ("四", 5), ("五", 6), ("六", 7), ("日", 1)]
+
+    var body: some View {
+        DisclosureGroup("薪資設定", isExpanded: $expanded) {
+            TextField("月薪", value: Binding(get: { prefs.salary.monthlySalary },
+                                            set: { prefs.salary.monthlySalary = max(0, $0) }),
+                      format: .number)
+            TextField("幣別", text: Binding(get: { prefs.salary.currency },
+                                          set: { prefs.salary.currency = String($0.prefix(4)) }))
+            DatePicker("上班", selection: time(\.startMinute), displayedComponents: .hourAndMinute)
+            DatePicker("下班", selection: time(\.endMinute), displayedComponents: .hourAndMinute)
+            if prefs.salary.endMinute <= prefs.salary.startMinute {
+                Text("下班時間要晚於上班時間")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.orange)
+            }
+            Toggle("午休不累積", isOn: $prefs.salary.lunchEnabled)
+            if prefs.salary.lunchEnabled {
+                DatePicker("午休開始", selection: time(\.lunchStartMinute), displayedComponents: .hourAndMinute)
+                DatePicker("午休結束", selection: time(\.lunchEndMinute), displayedComponents: .hourAndMinute)
+            }
+            HStack {
+                Text("上班日")
+                Spacer()
+                ForEach(Self.weekdays, id: \.1) { label, day in
+                    Toggle(label, isOn: Binding(
+                        get: { prefs.salary.workdays.contains(day) },
+                        set: { on in
+                            if on { prefs.salary.workdays.insert(day) } else { prefs.salary.workdays.remove(day) }
+                        }))
+                        .toggleStyle(.button)
+                }
+            }
+            Picker("小數位數", selection: $prefs.salary.fractionDigits) {
+                Text("整數").tag(0)
+                Text("兩位").tag(2)
+            }
+            Text("日薪 = 月薪 ÷ 這個月的上班天數；午休不累積。薪資只存在這台 Mac。")
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    /// 「当天第几分钟」↔ 今天的那个时刻（DatePicker 只用时分）
+    private func time(_ key: WritableKeyPath<SalaryConfig, Int>) -> Binding<Date> {
+        Binding(
+            get: {
+                Calendar.current.date(byAdding: .minute, value: prefs.salary[keyPath: key],
+                                      to: Calendar.current.startOfDay(for: Date())) ?? Date()
+            },
+            set: { date in
+                let c = Calendar.current.dateComponents([.hour, .minute], from: date)
+                prefs.salary[keyPath: key] = (c.hour ?? 0) * 60 + (c.minute ?? 0)
+            })
+    }
+}
+
 /// 设定 → Dock 与开始菜单 →「工作列小工具」：一列一颗（名字 / 槽位 / 上下移 / 移除）+ 新增菜单。
 /// 直接改偏好（规则同 `AppCatalog` 那几个方法，都走 `TaskbarWidgetList`），条订阅偏好自己重排
 private struct TaskbarWidgetsSection: View {
@@ -1018,6 +1081,7 @@ private struct TaskbarWidgetsSection: View {
             Menu("新增小工具") {
                 addButton("正在播放", .nowPlaying)
                 addButton("CPU 與記憶體", .systemStats)
+                addButton("薪水累積器", .salary)
                 Menu("資料夾") {
                     if prefs.startFolders.isEmpty {
                         Text("開始選單裡還沒有資料夾")
@@ -1029,7 +1093,11 @@ private struct TaskbarWidgetsSection: View {
             }
             .fixedSize()
 
-            Text("把正在播放、CPU 與記憶體、開始選單的資料夾放到工作列上。位置可以選開始按鈕左右、搜尋右邊、工作列開頭 / 結尾或最右邊；在小工具上按右鍵也能調整。")
+            if prefs.taskbarWidgets.contains(where: { $0.kind == .salary }) {
+                SalarySettings(prefs: prefs)
+            }
+
+            Text("把正在播放、CPU 與記憶體、薪水累積器、開始選單的資料夾放到工作列上。位置可以選開始按鈕左右、搜尋右邊、工作列開頭 / 結尾或最右邊；在小工具上按右鍵也能調整。")
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
         }
