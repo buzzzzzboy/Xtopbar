@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import Combine
 
 /// 工作列小工具的现况（MainActor）：偏好里的清单 + 现在看不看得见 → 每个槽要画什么。
 /// 纯逻辑在 `TaskbarWidgets.swift`，这里只接上偏好和正在播放的状态
@@ -29,7 +30,9 @@ enum TaskbarWidgets {
                                           barBaseHeight: TTLayout.barBaseHeight, folderName: name,
                                           hasTrack: track != nil,
                                           titleWidth: track.map { nowPlayingTitleWidth($0.title) },
-                                          nameWidth: name.map { labelWidth($0.isEmpty ? "未命名" : $0) })
+                                          nameWidth: name.map { labelWidth($0.isEmpty ? "未命名" : $0) },
+                                          salaryTextWidth: widget.kind == .salary
+                                              ? labelWidth(SalaryMath.widthSample(prefs.salary)) : nil)
     }
 
     /// 12pt medium 的字量出来的宽（未缩放），+3 余量同 `nowPlayingTitleWidth`
@@ -146,7 +149,7 @@ struct TaskbarWidgetContent: View {
         case .systemStats:
             SystemStatsWidgetView(catalog: catalog, prefs: prefs)
         case .salary:
-            EmptyView()
+            SalaryWidgetView(catalog: catalog, prefs: prefs)
         case .folder(let id):
             FolderWidgetView(folderID: id, catalog: catalog, prefs: prefs)
         }
@@ -341,11 +344,132 @@ struct SystemStatsWidgetView: View {
     }
 }
 
+/// 薪水累积器的时钟：有小工具在显示（引用计数 > 0）才跑。累积中每秒走一次，
+/// 其它时候（午休、下班、非上班日）只在下一个时间边界醒一次；唤醒、改设定立刻重算
+@MainActor
+final class SalaryTicker: ObservableObject {
+    static let shared = SalaryTicker()
+
+    @Published private(set) var now = Date()
+
+    private var users = 0
+    private var timer: Timer?
+    private var observers: [Any] = []
+    private var salaryWatch: AnyCancellable?
+
+    private init() {}
+
+    func retain() {
+        users += 1
+        guard users == 1 else { return }
+        observers.append(NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.tick() }
+            })
+        salaryWatch = Preferences.shared.$salary.dropFirst().receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.tick() }
+        tick()
+    }
+
+    func release() {
+        users = max(0, users - 1)
+        guard users == 0 else { return }
+        timer?.invalidate()
+        timer = nil
+        observers.forEach { NSWorkspace.shared.notificationCenter.removeObserver($0) }
+        observers = []
+        salaryWatch = nil
+    }
+
+    private func tick() {
+        now = Date()
+        timer?.invalidate()
+        let config = Preferences.shared.salary
+        let accruing = SalaryMath.isAccruing(config, at: now, calendar: .current)
+        let fire = accruing ? now.addingTimeInterval(1)
+                            : SalaryMath.nextBoundary(config, after: now, calendar: .current)
+        let t = Timer(fire: fire, interval: 0, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.tick() }
+        }
+        t.tolerance = accruing ? 0.1 : 1
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
+    }
+}
+
+/// 薪水累积器：`💰 NT$1,284.37`（本月模式前面加「本月」小字），金额等宽数字、紧贴图标；
+/// 宽度按月薪估（见 `TaskbarWidgets.baseWidth`），数字跳动不变宽。只显示图标样式只画图标
+struct SalaryWidgetView: View {
+    @ObservedObject var catalog: AppCatalog
+    @ObservedObject var prefs: Preferences
+    @ObservedObject var ticker = SalaryTicker.shared
+
+    var body: some View {
+        let c = prefs.salary
+        let side = TTLayout.barHeight * 0.5
+        HStack(spacing: TTLayout.s(6)) {
+            Image(systemName: "dollarsign.circle.fill")
+                .resizable()
+                .scaledToFit()
+                .frame(width: side, height: side)
+                .foregroundStyle(.green)
+            if !prefs.iconOnly {
+                HStack(spacing: TTLayout.s(3)) {
+                    if c.monthlySalary <= 0 {
+                        Text("設定月薪")
+                            .font(.system(size: TTLayout.font(12), weight: .medium))
+                            .foregroundStyle(.secondary)
+                    } else {
+                        if c.showMonth {
+                            Text("本月")
+                                .font(.system(size: TTLayout.font(10), weight: .medium))
+                                .foregroundStyle(.secondary)
+                        }
+                        Text(SalaryMath.format(amount(c), c))
+                            .font(.system(size: TTLayout.font(12), weight: .medium).monospacedDigit())
+                    }
+                }
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .padding(.horizontal, TTLayout.s(prefs.iconOnly ? 0 : 8))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .widgetHover(catalog)
+        .help(tooltip(c))
+        .onAppear { ticker.retain() }
+        .onDisappear { ticker.release() }
+    }
+
+    private func amount(_ c: SalaryConfig) -> Double {
+        c.showMonth ? SalaryMath.earnedMonth(c, at: ticker.now, calendar: .current)
+                    : SalaryMath.earnedToday(c, at: ticker.now, calendar: .current)
+    }
+
+    private func tooltip(_ c: SalaryConfig) -> String {
+        if c.monthlySalary <= 0 { return "薪水累積器　在右鍵選單的「薪資設定…」填入月薪" }
+        if c.hideAmount { return "薪水累積器　按一下切換今天／本月" }
+        let today = SalaryMath.format(SalaryMath.earnedToday(c, at: ticker.now, calendar: .current), c)
+        let month = SalaryMath.format(SalaryMath.earnedMonth(c, at: ticker.now, calendar: .current), c)
+        return "今天 \(today)　本月 \(month)　按一下切換"
+    }
+}
+
 /// 小工具的右键菜单（同标签右键的自绘菜单）：正在播放多一项开启播放器；共用「移到」/ 设定 / 移除
 @MainActor
 enum TaskbarWidgetMenu {
     static func items(for widget: TaskbarWidget, catalog: AppCatalog) -> [TaskbarMenuItem] {
         var items: [TaskbarMenuItem] = []
+        if widget.kind == .salary {
+            let prefs = Preferences.shared
+            items.append(TaskbarMenuItem(title: "隱藏金額", checked: prefs.salary.hideAmount) {
+                prefs.salary.hideAmount.toggle()
+            })
+            items.append(TaskbarMenuItem(title: "薪資設定…", symbol: "dollarsign.circle") {
+                SettingsWindowController.shared.show(page: .dock)
+            })
+            items.append(.separator)
+        }
         if case .nowPlaying = widget.kind {
             let np = NowPlaying.shared
             if let player = np.player ?? Preferences.shared.nowPlayingSource.player {

@@ -1412,7 +1412,7 @@ final class TabBarController: TabBarHost {
                 NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
             }
         case .salary:
-            break
+            prefs.salary.showMonth.toggle()
         case .folder(let id):
             // 小工具在屏幕上的位置（命中区域是窗口坐标，原点左上）
             guard let r = catalog.tabFrames[widget.hitID] else { return }
