@@ -177,5 +177,48 @@ do {
     check(TaskbarWidgetList.needsRelayout(for: .widgets, widgets: none), "relayoutWidgetListAlways")
 }
 
+// MARK: 薪水累积器
+var salaryCal = Calendar(identifier: .gregorian)
+salaryCal.timeZone = TimeZone(identifier: "Asia/Taipei")!
+func at(_ y: Int, _ m: Int, _ d: Int, _ h: Int, _ min: Int) -> Date {
+    salaryCal.date(from: DateComponents(year: y, month: m, day: d, hour: h, minute: min))!
+}
+do {
+    let cal = salaryCal
+    var c = SalaryConfig(); c.monthlySalary = 42000
+    func near(_ a: Double, _ b: Double) -> Bool { abs(a - b) < 0.001 }
+    check(SalaryMath.monthWorkdays(c, containing: at(2026,11,15,10,0), calendar: cal) == 21, "monthWorkdaysNov")
+    check(SalaryMath.monthWorkdays(c, containing: at(2026,12,1,10,0), calendar: cal) == 23, "monthWorkdaysDec")
+    check(near(SalaryMath.earnedToday(c, at: at(2026,11,30,10,0), calendar: cal), 250), "todayMorning")
+    check(near(SalaryMath.earnedToday(c, at: at(2026,11,30,12,30), calendar: cal), 750), "todayLunchPaused")
+    check(near(SalaryMath.earnedToday(c, at: at(2026,11,30,13,30), calendar: cal), 875), "todayAfterLunch")
+    check(near(SalaryMath.earnedToday(c, at: at(2026,11,30,19,0), calendar: cal), 2000), "todayAfterWork")
+    check(SalaryMath.earnedToday(c, at: at(2026,11,30,8,0), calendar: cal) == 0, "todayBeforeWork")
+    check(SalaryMath.earnedToday(c, at: at(2026,11,29,14,0), calendar: cal) == 0, "todayWeekendZero")
+    check(near(SalaryMath.earnedMonth(c, at: at(2026,11,30,10,0), calendar: cal), 40250), "monthMidDay")
+    check(near(SalaryMath.earnedMonth(c, at: at(2026,11,30,19,0), calendar: cal), 42000), "monthEndsAtSalary")
+    check(SalaryMath.earnedMonth(c, at: at(2026,12,1,0,30), calendar: cal) == 0, "monthResetsAtMidnight")
+    do { var n = c; n.lunchEnabled = false
+         check(near(SalaryMath.earnedToday(n, at: at(2026,11,30,13,30), calendar: cal), 1000), "noLunch") }
+    do { var n = c; n.lunchStartMinute = 13*60; n.lunchEndMinute = 12*60
+         check(near(SalaryMath.earnedToday(n, at: at(2026,11,30,13,30), calendar: cal), 1000), "invertedLunchIgnored") }
+    do { var a = c; a.endMinute = 8*60; var b = c; b.workdays = []; var z = c; z.monthlySalary = 0
+         let t = at(2026,11,30,13,30)
+         check([a, b, z].allSatisfy { SalaryMath.earnedToday($0, at: t, calendar: cal) == 0
+                                      && SalaryMath.earnedMonth($0, at: t, calendar: cal) == 0 }, "badConfigIsZero") }
+    check(SalaryMath.isAccruing(c, at: at(2026,11,30,10,0), calendar: cal), "accruingMorning")
+    check(!SalaryMath.isAccruing(c, at: at(2026,11,30,12,30), calendar: cal), "notAccruingLunch")
+    check(SalaryMath.nextBoundary(c, after: at(2026,11,30,12,30), calendar: cal) == at(2026,11,30,13,0), "nextBoundaryLunchEnd")
+    check(SalaryMath.nextBoundary(c, after: at(2026,11,30,8,0), calendar: cal) == at(2026,11,30,9,0), "nextBoundaryStart")
+    check(SalaryMath.nextBoundary(c, after: at(2026,11,30,19,0), calendar: cal) == at(2026,12,1,0,0), "nextBoundaryIncludesMidnight")
+    check(SalaryMath.nextBoundary(c, after: at(2026,11,28,1,0), calendar: cal) == at(2026,11,29,0,0), "nextBoundaryWeekendMidnight")
+    check(SalaryMath.format(1284.379, c) == "NT$1,284.37", "formatTwoDigits")
+    do { var n = c; n.fractionDigits = 0; check(SalaryMath.format(1284.9, n) == "NT$1,284", "formatZeroDigits") }
+    do { var n = c; n.hideAmount = true; check(SalaryMath.format(1284.37, n) == "NT$•••", "formatHidden") }
+    check(SalaryMath.widthSample(c) == "本月 NT$42,000.00", "widthSample")
+    do { let d = try? JSONDecoder().decode(SalaryConfig.self, from: Data(#"{"monthlySalary":50000}"#.utf8))
+         check(d?.monthlySalary == 50000 && d?.currency == "NT$" && d?.workdays == [2,3,4,5,6], "decodeMissingFields") }
+}
+
 if failures > 0 { print("\(failures) FAILED"); exit(1) }
 print("ALL PASS")
