@@ -32,13 +32,26 @@ enum TaskbarWidgets {
                                           titleWidth: track.map { nowPlayingTitleWidth($0.title) },
                                           nameWidth: name.map { labelWidth($0.isEmpty ? "未命名" : $0) },
                                           salaryTextWidth: widget.kind == .salary
-                                              ? labelWidth(SalaryMath.widthSample(prefs.salary)) : nil)
+                                              ? salaryTextWidth(prefs.salary) : nil)
     }
 
     /// 12pt medium 的字量出来的宽（未缩放），+3 余量同 `nowPlayingTitleWidth`
     static func labelWidth(_ text: String) -> CGFloat {
         let font = NSFont.systemFont(ofSize: 12, weight: .medium)
         return ceil((text as NSString).size(withAttributes: [.font: font]).width) + 3
+    }
+
+    /// 薪水累积器最长时的字宽（未缩放），量法和 `SalaryWidgetView` 画的一致：「本月」10pt + 间距 3 +
+    /// 金额（本月最多 = 月薪）12pt medium 等宽数字。不能整串用比例字体量：SF 的「1」很窄，等宽画出来会比估的宽，
+    /// 月薪像 11,111 时金额会被截成「…」。+3 余量同 `labelWidth`
+    static func salaryTextWidth(_ c: SalaryConfig) -> CGFloat {
+        var shown = c
+        shown.hideAmount = false
+        let amount = SalaryMath.format(Double(max(c.monthlySalary, 0)), shown) as NSString
+        let small = NSFont.systemFont(ofSize: 10, weight: .medium)
+        let mono = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+        return ceil(("本月" as NSString).size(withAttributes: [.font: small]).width) + 3
+            + ceil(amount.size(withAttributes: [.font: mono]).width) + 3
     }
 
     /// 歌名在小工具里的宽（未缩放），字体同 `NowPlayingWidgetView`。+3：字号按缩放取半 pt 时
