@@ -205,7 +205,7 @@ struct NowPlayingWidgetView: View {
                 playArea
             }
         }
-        .foregroundStyle(Color.primary)
+        .foregroundStyle(.primary)
     }
 
     /// 中间的播放 / 暂停区：封面 + 歌名 + ▶。整颗的宽度按歌名量出来的宽定（见 `TaskbarWidgets.baseWidth`）
@@ -300,7 +300,9 @@ struct SystemStatsWidgetView: View {
 
     private func percent(_ v: Double) -> String { "\(Int((v * 100).rounded()))%" }
 
-    private func tint(_ v: Double) -> Color { v >= SystemStatsMath.warningThreshold ? .orange : .primary }
+    private func tint(_ v: Double) -> AnyShapeStyle {
+        v >= SystemStatsMath.warningThreshold ? AnyShapeStyle(Color.orange) : AnyShapeStyle(.primary)
+    }
 
     private func group(_ label: String, _ value: Double) -> some View {
         VStack(alignment: .leading, spacing: TTLayout.s(3)) {
@@ -314,7 +316,7 @@ struct SystemStatsWidgetView: View {
                     // 定宽：数字位数变了整组也不跳
                     .frame(width: TTLayout.s(28), alignment: .trailing)
             }
-            Capsule().fill(Color.primary.opacity(0.12))
+            Capsule().fill(.primary.opacity(0.12))
                 .overlay(alignment: .leading) {
                     GeometryReader { geo in
                         Capsule().fill(tint(value).opacity(value >= SystemStatsMath.warningThreshold ? 1 : 0.7))
@@ -328,7 +330,7 @@ struct SystemStatsWidgetView: View {
 
     private func verticalBar(_ value: Double) -> some View {
         let height = TTLayout.s(26)
-        return Capsule().fill(Color.primary.opacity(0.12))
+        return Capsule().fill(.primary.opacity(0.12))
             .overlay(alignment: .bottom) {
                 Capsule().fill(tint(value).opacity(value >= SystemStatsMath.warningThreshold ? 1 : 0.7))
                     .frame(height: max(height * value, TTLayout.s(4)))

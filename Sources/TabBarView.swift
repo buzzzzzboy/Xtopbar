@@ -34,6 +34,16 @@ struct BarViewportWidthKey: PreferenceKey {
     }
 }
 
+/// 条上的字和图标的颜色：深色外观纯白、浅色外观纯黑。
+/// 不用 `Color.primary`（= labelColor）：它在玻璃上会被系统按背后的亮度自动调暗 / 调灰，
+/// 深色模式下字和 Logo 变成灰黑色。在 TabBarView 根上设成前景样式，
+/// 里面的 `.primary` / `.secondary` 都由它派生
+struct BarInk: ShapeStyle {
+    func resolve(in environment: EnvironmentValues) -> Color {
+        environment.colorScheme == .dark ? .white : .black
+    }
+}
+
 /// 标签底：仿 iOS 26/27 tab bar 选中项底下那颗玻璃药丸。
 /// 用系统的 glassEffect（反光、折射、深浅色都由系统画）；悬停那层要很淡，系统玻璃太重，自己画一层。
 struct GlassPill: View {
@@ -68,7 +78,7 @@ struct GlassPill: View {
     /// 悬停：淡淡一层 + 上缘一道细反光，往下淡掉
     private var hover: some View {
         Capsule(style: .continuous)
-            .fill(Color.primary.opacity(0.06))
+            .fill(.primary.opacity(0.06))
             .overlay(
                 Capsule(style: .continuous)
                     .strokeBorder(
@@ -111,11 +121,11 @@ struct StartButton: View {
                     .interpolation(.high)
                     .aspectRatio(contentMode: .fit)
                     .frame(width: TTLayout.s(iconOnly ? 24 : 17), height: TTLayout.s(iconOnly ? 24 : 17))
-                    .foregroundStyle(Color.primary)
+                    .foregroundStyle(.primary)
             } else {
                 Image(systemName: "square.grid.2x2.fill")
                     .font(.system(size: TTLayout.font(iconOnly ? 24 : 15), weight: .semibold))
-                    .foregroundStyle(Color.primary)
+                    .foregroundStyle(.primary)
             }
         }
             .frame(width: TTLayout.barHeight, height: TTLayout.barHeight)
@@ -160,7 +170,7 @@ struct ResizeHandle: View {
 
     var body: some View {
         Rectangle()
-            .fill(Color.primary.opacity(active || hovering ? 0.32 : 0))
+            .fill(.primary.opacity(active || hovering ? 0.32 : 0))
             .frame(width: 1, height: TTLayout.s(iconOnly ? 30 : 16))
             .frame(width: TTLayout.detachedStartGap)
             .frame(maxHeight: .infinity)
@@ -301,7 +311,7 @@ struct AppTab: View {
                     // 高亮现在会随指针频繁进出，这个抖动会变得很明显。
                     // 选中态改用满不透明度的文字 + 蓝底 + 描边来表达。
                     .font(.system(size: TTLayout.font(12), weight: .medium))
-                    .foregroundStyle(Color.primary.opacity(isActive ? 1.0 : (entry.isRunning ? 0.85 : 0.55)))
+                    .foregroundStyle(.primary.opacity(isActive ? 1.0 : (entry.isRunning ? 0.85 : 0.55)))
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .fixedSize(horizontal: !entry.titleTruncated, vertical: false)
@@ -372,7 +382,7 @@ struct AppTab: View {
 
     private func runningDot(visible: Bool) -> some View {
         Circle()
-            .fill(Color.primary.opacity(visible ? 0.75 : 0))
+            .fill(.primary.opacity(visible ? 0.75 : 0))
             .frame(width: TTLayout.s(4), height: TTLayout.s(4))
     }
 
@@ -426,6 +436,7 @@ struct TabBarView: View {
             }
         }
         .frame(width: catalog.barWidth, height: TTLayout.barHeight)
+        .foregroundStyle(BarInk())
         .onHover { inside in
             if catalog.pointerOverBar != inside { catalog.pointerOverBar = inside }
             onHoverChange(inside)
@@ -557,7 +568,7 @@ struct TabBarView: View {
         Button { catalog.host?.toggleWebSearch() } label: {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: TTLayout.font(prefs.iconOnly ? 21 : 16), weight: .semibold))
-                .foregroundStyle(Color.primary)
+                .foregroundStyle(.primary)
                 .frame(width: TTLayout.barHeight, height: TTLayout.barHeight)
                 .background {
                     if hoveringWebSearch && catalog.pointerOverBar { GlassPill(kind: .hover) }
