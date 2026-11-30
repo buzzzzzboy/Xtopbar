@@ -94,9 +94,19 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             action: #selector(toggleOnlyWindowed),
             state: prefs.onlyWindowedApps)
 
-        add(to: menu, title: "視窗預覽",
-            action: #selector(togglePreview),
-            state: prefs.previewEnabled)
+        let previewMenu = NSMenu()
+        for mode in PreviewMode.allCases {
+            let item = NSMenuItem(title: mode.title,
+                                  action: #selector(setPreviewMode(_:)),
+                                  keyEquivalent: "")
+            item.target = self
+            item.representedObject = mode.rawValue
+            item.state = prefs.previewMode == mode ? .on : .off
+            previewMenu.addItem(item)
+        }
+        let previewItem = NSMenuItem(title: "視窗預覽", action: nil, keyEquivalent: "")
+        previewItem.submenu = previewMenu
+        menu.addItem(previewItem)
 
         add(to: menu, title: "只顯示已開啟的視窗",
             action: #selector(toggleMinimized),
@@ -169,9 +179,11 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         prefs.onlyWindowedApps.toggle()
     }
 
-    @objc private func togglePreview() {
-        prefs.previewEnabled.toggle()
-        if !prefs.previewEnabled { controller?.dismissPreview() }
+    @objc private func setPreviewMode(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String,
+              let mode = PreviewMode(rawValue: raw) else { return }
+        prefs.previewMode = mode
+        if mode == .off { controller?.dismissPreview() }
     }
 
     @objc private func toggleMinimized() {

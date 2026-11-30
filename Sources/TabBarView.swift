@@ -740,7 +740,11 @@ struct TabBarView: View {
             }
         }
 
-        Toggle("視窗預覽", isOn: $prefs.previewEnabled)
+        Picker("視窗預覽", selection: $prefs.previewMode) {
+            ForEach(PreviewMode.allCases) { mode in
+                Text(mode.title).tag(mode)
+            }
+        }
         Toggle("只顯示已開啟的視窗", isOn: $prefs.hideMinimizedWindows)
 
         Divider()

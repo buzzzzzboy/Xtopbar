@@ -182,7 +182,9 @@ final class Preferences: ObservableObject {
 
     private enum Key {
         static let hideDelay     = "hideDelay"
+        /// 旧版的预览开关，只在搬迁成 previewMode 时读（不删：降版还能用）
         static let previewEnabled = "previewEnabled"
+        static let previewMode    = "previewMode"
         static let hideMinimized = "hideMinimizedWindows"
         static let glassStyle    = "glassStyle"
         static let idleOpacity   = "idleOpacity"
@@ -237,9 +239,9 @@ final class Preferences: ObservableObject {
         didSet { d.set(hideDelay, forKey: Key.hideDelay) }
     }
 
-    /// 悬停标签时弹出窗口缩略预览
-    @Published var previewEnabled: Bool = false {
-        didSet { d.set(previewEnabled, forKey: Key.previewEnabled) }
+    /// 悬停标签时弹不弹窗口缩略预览（关闭 / 只在合并按钮上 / 所有按钮，见 PreviewPolicy）
+    @Published var previewMode: PreviewMode = .mergedOnly {
+        didSet { d.set(previewMode.rawValue, forKey: Key.previewMode) }
     }
 
     /// 预览里只列「已打开」的窗口，最小化的不列
@@ -569,7 +571,8 @@ final class Preferences: ObservableObject {
         }
         Self.migrateLegacyDefaults(d)
         if d.object(forKey: Key.hideDelay) != nil { hideDelay = d.double(forKey: Key.hideDelay) }
-        if d.object(forKey: Key.previewEnabled) != nil { previewEnabled = d.bool(forKey: Key.previewEnabled) }
+        let legacyPreview = d.object(forKey: Key.previewEnabled) != nil ? d.bool(forKey: Key.previewEnabled) : nil
+        previewMode = PreviewPolicy.resolvedMode(stored: d.string(forKey: Key.previewMode), legacyEnabled: legacyPreview)
         if d.object(forKey: Key.hideMinimized) != nil { hideMinimizedWindows = d.bool(forKey: Key.hideMinimized) }
         if let raw = d.string(forKey: Key.glassStyle), let s = GlassStyle(rawValue: raw) { glassStyle = s }
         // 经典主题（连同它的圆角 / 分隔线设置）已移除，清掉旧版留下的值
