@@ -647,6 +647,8 @@ final class PreviewController {
     private var lastRegion: ScreenRegion?
 
     var isVisible: Bool { panel.isVisible }
+    /// 正显示着的是哪个按钮的预览（没显示 = nil）
+    var shownEntryID: String? { panel.isVisible ? lastEntry?.id : nil }
     var frame: NSRect { panel.frame }
 
     /// 点击缩略图回调

@@ -1243,11 +1243,15 @@ final class TabBarController: TabBarHost {
         // 没在运行的固定项没有窗口可看；开始菜单开着时也别在它旁边再弹一层
         // 预览模式在这里挡（「只在合併按鈕上」时单窗口按钮不弹，播放器 / 默认浏览器例外），
         // 放行的再交给 PreviewController.show 按窗口数等规则定
-        guard PreviewPolicy.showsOnHover(mode: prefs.previewMode,
-                                         isWindowButton: entry.window != nil,
-                                         isMediaApp: PreviewMedia(bundleID: entry.appID) != nil,
-                                         isDefaultBrowser: entry.appID == BrowserProfiles.defaultBrowserID()),
-              isRevealed, entry.isRunning, !startMenu.isVisible,
+        let allowed = PreviewPolicy.showsOnHover(mode: prefs.previewMode,
+                                                 isWindowButton: entry.window != nil,
+                                                 isMediaApp: PreviewMedia(bundleID: entry.appID) != nil,
+                                                 isDefaultBrowser: entry.appID == BrowserProfiles.defaultBrowserID())
+        if PreviewPolicy.dismissesOnHover(allowed: allowed, hoveredID: entry.id, shownID: preview.shownEntryID) {
+            hidePreview()
+            return
+        }
+        guard allowed, isRevealed, entry.isRunning, !startMenu.isVisible,
               !taskbarMenu.isVisible else { return }
 
         let work = DispatchWorkItem { [weak self] in

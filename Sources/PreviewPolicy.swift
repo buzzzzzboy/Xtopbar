@@ -43,6 +43,14 @@ enum PreviewPolicy {
         }
     }
 
+    /// 悬停被模式挡掉的按钮时，要不要把正开着的预览收起：开着的是别的按钮的就收 ——
+    /// 否则从合并按钮 A 滑到单窗口按钮 B，A 的预览一直挂着，点 B 之后的刷新还会把 B 的单扇预览弹出来。
+    /// 开着的就是这个按钮自己的（「關閉」模式下点合并按钮开的，指针又回到它上面）不收
+    static func dismissesOnHover(allowed: Bool, hoveredID: String, shownID: String?) -> Bool {
+        guard !allowed, let shownID else { return false }
+        return shownID != hoveredID
+    }
+
     /// 读偏好：存过新值就用；没存过（或存了认不得的，比如降版再升版）就从旧开关
     /// `previewEnabled` 搬 —— 开着的升级后行为不变（所有按钮），关着的还是关；都没有才用新默认
     static func resolvedMode(stored: String?, legacyEnabled: Bool?) -> PreviewMode {
