@@ -232,15 +232,54 @@ do {
 
 // 视窗预览模式：悬停弹不弹 + 旧开关迁移
 do {
-    func hover(_ m: PreviewMode, win: Bool, media: Bool = false, browser: Bool = false) -> Bool {
-        PreviewPolicy.showsOnHover(mode: m, isWindowButton: win, isMediaApp: media, isDefaultBrowser: browser)
+    func hover(_ m: PreviewMode, win: Bool, listed: Bool = false) -> Bool {
+        PreviewPolicy.showsOnHover(mode: m, isWindowButton: win, isListed: listed)
     }
-    check(!hover(.off, win: false) && !hover(.off, win: true, media: true, browser: true), "previewOffNeverHovers")
+    check(!hover(.off, win: false) && !hover(.off, win: true, listed: true), "previewOffNeverHovers")
     check(hover(.all, win: true) && hover(.all, win: false), "previewAllHoversEverything")
     check(hover(.mergedOnly, win: false), "mergedOnlyHoversMergedButton")
     check(!hover(.mergedOnly, win: true), "mergedOnlySkipsWindowButton")
-    check(hover(.mergedOnly, win: true, media: true), "mergedOnlyKeepsMediaWindowButton")
-    check(hover(.mergedOnly, win: true, browser: true), "mergedOnlyKeepsDefaultBrowserWindowButton")
+    check(hover(.mergedOnly, win: true, listed: true), "mergedOnlyKeepsListedWindowButton")
+    check(!hover(.off, win: true, listed: true) && hover(.all, win: true, listed: false), "listIgnoredOutsideMergedOnly")
+
+    // 从 v2.17.0 升级：预填当时写死的那几个（播放器 + 默认浏览器），之后由用户自己删
+    let seed = PreviewPolicy.upgradeSeedIDs(hasModeKey: true, hasListKey: false, defaultBrowserID: "dev.serafim.fast")
+    check(seed == ["com.spotify.client", "com.apple.Music", "com.sertacozercan.Kaset", "com.sertacozercan.KasetPlus", "dev.serafim.fast"], "seedFromV217")
+    check(PreviewPolicy.upgradeSeedIDs(hasModeKey: true, hasListKey: false, defaultBrowserID: "com.apple.Music")?.filter { $0 == "com.apple.Music" }.count == 1, "seedNoDuplicate")
+    check(PreviewPolicy.upgradeSeedIDs(hasModeKey: true, hasListKey: false, defaultBrowserID: nil)?.count == 4, "seedWithoutDefaultBrowser")
+    check(PreviewPolicy.upgradeSeedIDs(hasModeKey: true, hasListKey: true, defaultBrowserID: "x") == nil, "seedOnlyWhenListKeyAbsent")
+    check(PreviewPolicy.upgradeSeedIDs(hasModeKey: false, hasListKey: false, defaultBrowserID: "x") == nil, "noSeedOnFreshInstall")
+
+    // 依 App 合并的 App 按钮只有一扇窗口时：跟视窗按钮同一套（清单 / 所有按钮），不看是不是播放器
+    check(PreviewPolicy.showsSingleWindow(mode: .mergedOnly, isListed: true), "singleAppButtonListedShows")
+    check(!PreviewPolicy.showsSingleWindow(mode: .mergedOnly, isListed: false), "singleAppButtonUnlistedHidden")
+    check(PreviewPolicy.showsSingleWindow(mode: .all, isListed: false), "singleAppButtonAllModeShows")
+    check(!PreviewPolicy.showsSingleWindow(mode: .off, isListed: true), "singleAppButtonOffHidden")
+
+    // 连续启动两次（照 Preferences.init 的顺序：先定清单并写 key，再写 previewMode）：
+    // 新安装 / 从 v2.16 以前升级，第二次启动也不能被当成 v2.17.0 预填
+    func launch(_ store: inout [String: Any]) {
+        let list = PreviewPolicy.loadSingleWindowApps(
+            stored: store["previewSingleWindowApps"] as? [String: String],
+            hasModeKey: store["previewMode"] != nil,
+            defaultBrowserID: { "dev.serafim.fast" },
+            name: { $0 == "com.sertacozercan.Kaset" || $0 == "com.sertacozercan.KasetPlus" ? nil : "N-\($0)" })
+        store["previewSingleWindowApps"] = list
+        store["previewMode"] = "mergedOnly"
+    }
+    var fresh: [String: Any] = [:]
+    launch(&fresh); launch(&fresh)
+    check((fresh["previewSingleWindowApps"] as? [String: String]) == [:], "twoLaunchFreshInstallStaysEmpty")
+    var v216: [String: Any] = ["previewEnabled": true]
+    launch(&v216); launch(&v216)
+    check((v216["previewSingleWindowApps"] as? [String: String]) == [:], "twoLaunchV216StaysEmpty")
+    var v217: [String: Any] = ["previewMode": "mergedOnly"]
+    launch(&v217)
+    let seeded = v217["previewSingleWindowApps"] as? [String: String]
+    check(seeded?.keys.sorted() == ["com.apple.Music", "com.spotify.client", "dev.serafim.fast"], "v217SeedsInstalledOnly")
+    v217["previewSingleWindowApps"] = [String: String]()   // 用户删光
+    launch(&v217)
+    check((v217["previewSingleWindowApps"] as? [String: String]) == [:], "v217EmptiedStaysEmpty")
 
     check(PreviewPolicy.resolvedMode(stored: nil, legacyEnabled: true) == .all, "migrateLegacyOn")
     check(PreviewPolicy.resolvedMode(stored: nil, legacyEnabled: false) == .off, "migrateLegacyOff")

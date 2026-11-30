@@ -926,6 +926,17 @@ final class AppCatalog: ObservableObject {
         Preferences.shared.windowTitleApps = map
     }
 
+    /// 「只在合併按鈕上」时，这个 App 的单窗口按钮要不要也弹预览（右键菜单 / 设置页那张清单）
+    func previewsSingleWindow(for appID: String) -> Bool {
+        Preferences.shared.previewSingleWindowApps[appID] != nil
+    }
+
+    func setPreviewsSingleWindow(_ on: Bool, for entry: AppEntry) {
+        var map = Preferences.shared.previewSingleWindowApps
+        map[entry.appID] = on ? entry.name : nil
+        Preferences.shared.previewSingleWindowApps = map
+    }
+
     /// 关掉视窗按钮那扇窗口（右键菜单）
     func closeWindow(_ entry: AppEntry) {
         guard let w = entry.window, entry.pid > 0 else { return }

@@ -645,6 +645,7 @@ final class PreviewController {
     private var lastMainFrame: NSRect = .zero
     private var lastHideMinimized = false
     private var lastRegion: ScreenRegion?
+    private var lastSingleWindow = false
 
     var isVisible: Bool { panel.isVisible }
     /// 正显示着的是哪个按钮的预览（没显示 = nil）
@@ -839,7 +840,8 @@ final class PreviewController {
     private func reload() {
         guard let entry = lastEntry else { return }
         show(for: entry, anchorInScreen: lastAnchor,
-             mainPanelFrame: lastMainFrame, hideMinimized: lastHideMinimized, region: lastRegion)
+             mainPanelFrame: lastMainFrame, hideMinimized: lastHideMinimized, region: lastRegion,
+             singleWindow: lastSingleWindow)
     }
 
     /// 两扇窗口 frame 的差距（原点距离 + 尺寸差），配对用
@@ -860,7 +862,8 @@ final class PreviewController {
               anchorInScreen: NSRect,
               mainPanelFrame: NSRect,
               hideMinimized: Bool,
-              region: ScreenRegion? = nil) {
+              region: ScreenRegion? = nil,
+              singleWindow: Bool = false) {
         token &+= 1
         let myToken = token
 
@@ -869,6 +872,7 @@ final class PreviewController {
         lastMainFrame = mainPanelFrame
         lastHideMinimized = hideMinimized
         lastRegion = region
+        lastSingleWindow = singleWindow
 
         currentPID = entry.pid
         model.appName = entry.name
@@ -904,13 +908,16 @@ final class PreviewController {
         // 再弹一张预览纯属打扰。例外是被最小化的窗口 —— 点图标把它收进去之后，
         // 预览卡片就是把它点回来的地方（Windows 任务栏同款），哪怕只有一个也要弹。
         // 其余窗口数 < 2 一律不弹（空态面板若还在屏上顺手收掉）。
-        // 播放器另算：播放条要随时摸得到，不管几扇窗口、有没有最小化都弹。
+        // 单扇的 App 按钮要不要弹是用户偏好，由调用方按清单传 singleWindow 进来。
         if model.media == .kaset {
             let title = everywhere.map(\.title).first { !$0.isEmpty && $0 != entry.name && !$0.hasPrefix("Kaset") }
             model.mediaFallbackTitle = title ?? ""
         }
-        // 视窗按钮：单扇也弹（悬停看这扇的缩图就是它的用处）
-        guard windows.count >= 2 || windows.contains(where: \.isMinimized) || model.media != nil
+        // 视窗按钮：单扇也弹（能排到这里说明预览模式已经放行，见 TabBarController.schedulePreview）。
+        // 只剩一扇的 App 按钮弹不弹看 singleWindow（用户清单 / 所有按钮，PreviewPolicy.showsSingleWindow），
+        // 不再按「是不是播放器」写死；播放器只决定一扇都没有时值不值得弹（播放条本身就有用）
+        guard windows.count >= 2 || windows.contains(where: \.isMinimized)
+                || (singleWindow && (!windows.isEmpty || model.media != nil))
                 || (entry.window != nil && !windows.isEmpty) else {
             if panel.isVisible { hide() }
             TTLog("preview \(entry.name) → \(windows.count) 個視窗，不彈")

@@ -448,6 +448,8 @@ struct SettingsView: View {
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
 
+            PreviewExceptionsRow(prefs: prefs)
+
             Toggle("只顯示已開啟的視窗", isOn: $prefs.hideMinimizedWindows)
                 .toggleStyle(.switch)
                 .disabled(prefs.previewMode == .off)
@@ -673,6 +675,42 @@ private struct GroupingOverridesRow: View {
                     }
                 }
                 Text("在條上右鍵 App →「視窗按鈕」可以讓個別 App 一律合併成一格，或永遠每扇視窗一格，不受「工作列按鈕」設定影響。")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.vertical, 2)
+        }
+    }
+}
+
+/// 预览例外清单：右键标签「單一視窗也顯示預覽」勾过的 App，点「移除」拿掉。
+/// 清单空也存空字典（不删 key），否则下次启动会被当成 v2.17.0 升级重新预填
+private struct PreviewExceptionsRow: View {
+    @ObservedObject var prefs: Preferences
+
+    var body: some View {
+        if !prefs.previewSingleWindowApps.isEmpty {
+            let rows = prefs.previewSingleWindowApps.map { (bid: $0.key, name: $0.value) }
+                .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+            VStack(alignment: .leading, spacing: 6) {
+                Text("單一視窗也顯示預覽（\(rows.count)）")
+                    .font(.system(size: 12, weight: .medium))
+                ForEach(rows, id: \.bid) { row in
+                    HStack(spacing: 8) {
+                        Text(row.name)
+                            .font(.system(size: 12))
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Spacer(minLength: 8)
+                        Button("移除") {
+                            var map = prefs.previewSingleWindowApps
+                            map.removeValue(forKey: row.bid)
+                            prefs.previewSingleWindowApps = map
+                        }
+                        .controlSize(.small)
+                    }
+                }
+                Text("在條上右鍵 App →「單一視窗也顯示預覽」加入；只在「只在合併按鈕上」時有作用。")
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
             }

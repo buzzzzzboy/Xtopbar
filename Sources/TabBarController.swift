@@ -1241,12 +1241,11 @@ final class TabBarController: TabBarHost {
         hoveredEntry = entry
         previewWork?.cancel()
         // 没在运行的固定项没有窗口可看；开始菜单开着时也别在它旁边再弹一层
-        // 预览模式在这里挡（「只在合併按鈕上」时单窗口按钮不弹，播放器 / 默认浏览器例外），
+        // 预览模式在这里挡（「只在合併按鈕上」时单窗口按钮不弹，用户例外清单里的 App 除外），
         // 放行的再交给 PreviewController.show 按窗口数等规则定
         let allowed = PreviewPolicy.showsOnHover(mode: prefs.previewMode,
                                                  isWindowButton: entry.window != nil,
-                                                 isMediaApp: PreviewMedia(bundleID: entry.appID) != nil,
-                                                 isDefaultBrowser: entry.appID == BrowserProfiles.defaultBrowserID())
+                                                 isListed: prefs.previewSingleWindowApps[entry.appID] != nil)
         if PreviewPolicy.dismissesOnHover(allowed: allowed, hoveredID: entry.id, shownID: preview.shownEntryID) {
             hidePreview()
             return
@@ -1279,7 +1278,10 @@ final class TabBarController: TabBarHost {
                               anchorInScreen: screenRect,
                               mainPanelFrame: self.panel.frame,
                               hideMinimized: self.prefs.hideMinimizedWindows,
-                              region: self.catalog.screenRegion)
+                              region: self.catalog.screenRegion,
+                              singleWindow: PreviewPolicy.showsSingleWindow(
+                                  mode: self.prefs.previewMode,
+                                  isListed: self.prefs.previewSingleWindowApps[entry.appID] != nil))
         }
         show()
         let signature = { self.engine.windows(of: entry.pid).map { "\($0.id):\($0.isMinimized)" } }
