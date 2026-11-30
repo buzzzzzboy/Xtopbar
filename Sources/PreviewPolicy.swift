@@ -4,9 +4,9 @@ import Foundation
 ///
 /// 为什么默认「只在合并按钮上」：一个窗口一个按钮时，点下去本来就切到那扇，
 /// 悬停再弹它自己的缩图等于重复一次，只会挡视线。真正要预览的是「一格底下好几扇、要挑」。
-/// 例外：
-/// - 播放器（Spotify / Apple Music / Kaset）：弹出来是为了播放条，不是为了挑窗口
-/// - 默认浏览器：卡片上列着这扇窗口的分页，点了能直接跳分页
+/// 哪些 App 单窗口也要弹，是个人偏好（有人要播放条，有人要看浏览器缩图），所以不写死名单，
+/// 由用户的「單一視窗也顯示預覽」清单决定（DEV_PRINCIPLES §2「偏好做成設定，不做成特例」）。
+/// v2.17.0 曾经写死过「播放器 + 默认浏览器」，从那版升级的人用 `upgradeSeedIDs` 预填，行为不变
 enum PreviewMode: String, CaseIterable, Identifiable {
     case off
     case mergedOnly
@@ -25,7 +25,7 @@ enum PreviewMode: String, CaseIterable, Identifiable {
     var subtitle: String {
         switch self {
         case .off:        return "懸停不彈預覽；點合併按鈕仍會跳出視窗清單。"
-        case .mergedOnly: return "一格裡有好幾扇視窗時才彈。單一視窗的按鈕不彈，但播放器（Spotify、Apple Music、Kaset）和預設瀏覽器照彈。"
+        case .mergedOnly: return "一格裡有好幾扇視窗時才彈；單一視窗的按鈕不彈，加進下面例外清單的 App 除外。"
         case .all:        return "每個按鈕懸停都彈，單一視窗的按鈕也彈這一扇的縮圖。"
         }
     }
@@ -34,13 +34,26 @@ enum PreviewMode: String, CaseIterable, Identifiable {
 enum PreviewPolicy {
     /// 悬停这个按钮时要不要排预览。合并按钮 / App 按钮放行后，弹不弹仍由
     /// `PreviewController.show` 自己的规则定（≥ 2 扇、有最小化的、播放器）
-    static func showsOnHover(mode: PreviewMode, isWindowButton: Bool,
-                             isMediaApp: Bool, isDefaultBrowser: Bool) -> Bool {
+    /// - isListed: 这个 App 在「單一視窗也顯示預覽」清单里（只在 mergedOnly 时起作用）
+    static func showsOnHover(mode: PreviewMode, isWindowButton: Bool, isListed: Bool) -> Bool {
         switch mode {
         case .off:        return false
         case .all:        return true
-        case .mergedOnly: return !isWindowButton || isMediaApp || isDefaultBrowser
+        case .mergedOnly: return !isWindowButton || isListed
         }
+    }
+
+    /// v2.17.0 写死的例外（播放器 + 默认浏览器）。只用来给从那版升级的人预填清单，不参与判断
+    private static let v217Exceptions = ["com.spotify.client", "com.apple.Music",
+                                         "com.sertacozercan.Kaset", "com.sertacozercan.KasetPlus"]
+
+    /// 要不要预填清单：跑过 v2.17.0（previewMode 写过）而清单 key 从没写过 → 回当时的例外名单；
+    /// 否则 nil。清单 key 一旦存在（哪怕用户删到空）就再也不预填
+    static func upgradeSeedIDs(hasModeKey: Bool, hasListKey: Bool, defaultBrowserID: String?) -> [String]? {
+        guard hasModeKey, !hasListKey else { return nil }
+        var ids = v217Exceptions
+        if let browser = defaultBrowserID, !ids.contains(browser) { ids.append(browser) }
+        return ids
     }
 
     /// 悬停被模式挡掉的按钮时，要不要把正开着的预览收起：开着的是别的按钮的就收 ——

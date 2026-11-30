@@ -232,15 +232,23 @@ do {
 
 // 视窗预览模式：悬停弹不弹 + 旧开关迁移
 do {
-    func hover(_ m: PreviewMode, win: Bool, media: Bool = false, browser: Bool = false) -> Bool {
-        PreviewPolicy.showsOnHover(mode: m, isWindowButton: win, isMediaApp: media, isDefaultBrowser: browser)
+    func hover(_ m: PreviewMode, win: Bool, listed: Bool = false) -> Bool {
+        PreviewPolicy.showsOnHover(mode: m, isWindowButton: win, isListed: listed)
     }
-    check(!hover(.off, win: false) && !hover(.off, win: true, media: true, browser: true), "previewOffNeverHovers")
+    check(!hover(.off, win: false) && !hover(.off, win: true, listed: true), "previewOffNeverHovers")
     check(hover(.all, win: true) && hover(.all, win: false), "previewAllHoversEverything")
     check(hover(.mergedOnly, win: false), "mergedOnlyHoversMergedButton")
     check(!hover(.mergedOnly, win: true), "mergedOnlySkipsWindowButton")
-    check(hover(.mergedOnly, win: true, media: true), "mergedOnlyKeepsMediaWindowButton")
-    check(hover(.mergedOnly, win: true, browser: true), "mergedOnlyKeepsDefaultBrowserWindowButton")
+    check(hover(.mergedOnly, win: true, listed: true), "mergedOnlyKeepsListedWindowButton")
+    check(!hover(.off, win: true, listed: true) && hover(.all, win: true, listed: false), "listIgnoredOutsideMergedOnly")
+
+    // 从 v2.17.0 升级：预填当时写死的那几个（播放器 + 默认浏览器），之后由用户自己删
+    let seed = PreviewPolicy.upgradeSeedIDs(hasModeKey: true, hasListKey: false, defaultBrowserID: "dev.serafim.fast")
+    check(seed == ["com.spotify.client", "com.apple.Music", "com.sertacozercan.Kaset", "com.sertacozercan.KasetPlus", "dev.serafim.fast"], "seedFromV217")
+    check(PreviewPolicy.upgradeSeedIDs(hasModeKey: true, hasListKey: false, defaultBrowserID: "com.apple.Music")?.filter { $0 == "com.apple.Music" }.count == 1, "seedNoDuplicate")
+    check(PreviewPolicy.upgradeSeedIDs(hasModeKey: true, hasListKey: false, defaultBrowserID: nil)?.count == 4, "seedWithoutDefaultBrowser")
+    check(PreviewPolicy.upgradeSeedIDs(hasModeKey: true, hasListKey: true, defaultBrowserID: "x") == nil, "seedOnlyWhenListKeyAbsent")
+    check(PreviewPolicy.upgradeSeedIDs(hasModeKey: false, hasListKey: false, defaultBrowserID: "x") == nil, "noSeedOnFreshInstall")
 
     check(PreviewPolicy.resolvedMode(stored: nil, legacyEnabled: true) == .all, "migrateLegacyOn")
     check(PreviewPolicy.resolvedMode(stored: nil, legacyEnabled: false) == .off, "migrateLegacyOff")
