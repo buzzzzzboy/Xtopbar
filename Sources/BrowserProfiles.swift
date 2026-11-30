@@ -50,6 +50,14 @@ enum BrowserProfiles {
 
     static func isBrowser(_ bundleID: String) -> Bool { dataDirs[bundleID] != nil }
 
+    /// 系统默认浏览器的 bundle id（打开 https 链接的那个 App）。每次现查不缓存：
+    /// 用户在系统设置里换了默认浏览器要立刻生效，而这里只在悬停时查，频率很低
+    static func defaultBrowserID() -> String? {
+        guard let probe = URL(string: "https://example.com"),
+              let app = NSWorkspace.shared.urlForApplication(toOpen: probe) else { return nil }
+        return Bundle(url: app)?.bundleIdentifier
+    }
+
     /// 至少读到过一次某个浏览器的 Local State（用户在弹窗里点了允许，或给了完整磁盘访问）
     private static var everRead = false
 

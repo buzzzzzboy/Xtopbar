@@ -444,10 +444,16 @@ final class TabBarController: TabBarHost {
             .store(in: &cancellables)
 
         // 关掉预览 / 换过滤条件 / 换材质：正在显示的预览面板内容已经不对了，直接收起
-        prefs.$previewEnabled
+        // 换预览模式：开着的预览可能已经不该弹了，一律收起；不是关闭就顺手预热
+        // （receive(on:) 推到下一轮主循环才跑，那时 prefs.previewMode 已经是新值，warmup 读得到）
+        prefs.$previewMode
             .dropFirst()
+            .removeDuplicates()
             .receive(on: RunLoop.main)
-            .sink { [weak self] enabled in if !enabled { self?.hidePreview() } }
+            .sink { [weak self] mode in
+                self?.hidePreview()
+                if mode != .off { self?.warmup() }
+            }
             .store(in: &cancellables)
 
         // 界面缩放：条要按新尺寸重排；正在显示的预览面板窗口尺寸已不对，直接收起
@@ -855,7 +861,7 @@ final class TabBarController: TabBarHost {
     /// 面板一出现就在后台把窗口快照和缩略图备好 ——
     /// 等用户真的悬停到某个标签时，图已经在缓存里，弹出即完整。
     private func warmup() {
-        guard prefs.previewEnabled, !catalog.groups.isEmpty else { return }
+        guard prefs.previewMode != .off, !catalog.groups.isEmpty else { return }
         guard ScreenCaptureEngine.hasPermission else {
             ScreenCaptureEngine.requestPermissionIfNeeded()
             return
@@ -1213,7 +1219,7 @@ final class TabBarController: TabBarHost {
         }
 
         // 面板常驻时窗口集合会变（新开/关闭窗口），定期刷新快照 + 补热缓存
-        if prefs.previewEnabled, now.timeIntervalSince(lastWarmup) > 3.0 {
+        if prefs.previewMode != .off, now.timeIntervalSince(lastWarmup) > 3.0 {
             warmup()
         }
     }
@@ -1235,7 +1241,17 @@ final class TabBarController: TabBarHost {
         hoveredEntry = entry
         previewWork?.cancel()
         // 没在运行的固定项没有窗口可看；开始菜单开着时也别在它旁边再弹一层
-        guard prefs.previewEnabled, isRevealed, entry.isRunning, !startMenu.isVisible,
+        // 预览模式在这里挡（「只在合併按鈕上」时单窗口按钮不弹，播放器 / 默认浏览器例外），
+        // 放行的再交给 PreviewController.show 按窗口数等规则定
+        let allowed = PreviewPolicy.showsOnHover(mode: prefs.previewMode,
+                                                 isWindowButton: entry.window != nil,
+                                                 isMediaApp: PreviewMedia(bundleID: entry.appID) != nil,
+                                                 isDefaultBrowser: entry.appID == BrowserProfiles.defaultBrowserID())
+        if PreviewPolicy.dismissesOnHover(allowed: allowed, hoveredID: entry.id, shownID: preview.shownEntryID) {
+            hidePreview()
+            return
+        }
+        guard allowed, isRevealed, entry.isRunning, !startMenu.isVisible,
               !taskbarMenu.isVisible else { return }
 
         let work = DispatchWorkItem { [weak self] in

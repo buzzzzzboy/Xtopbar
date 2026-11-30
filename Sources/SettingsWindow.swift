@@ -437,11 +437,20 @@ struct SettingsView: View {
     @ViewBuilder
     private var windowsPage: some View {
         Section("視窗預覽") {
-            Toggle("視窗預覽", isOn: $prefs.previewEnabled)
-                .toggleStyle(.switch)
+            Picker("視窗預覽", selection: $prefs.previewMode) {
+                ForEach(PreviewMode.allCases) { mode in
+                    Text(mode.title).tag(mode)
+                }
+            }
+            .pickerStyle(.radioGroup)
+
+            Text(prefs.previewMode.subtitle)
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
 
             Toggle("只顯示已開啟的視窗", isOn: $prefs.hideMinimizedWindows)
                 .toggleStyle(.switch)
+                .disabled(prefs.previewMode == .off)
         }
 
         Section("視窗切換器") {

@@ -230,5 +230,30 @@ do {
     check(!TaskbarWidgetList.canAdd(.salary, to: [w(.salary, .afterBar)]), "salaryOnlyOnce")
 }
 
+// 视窗预览模式：悬停弹不弹 + 旧开关迁移
+do {
+    func hover(_ m: PreviewMode, win: Bool, media: Bool = false, browser: Bool = false) -> Bool {
+        PreviewPolicy.showsOnHover(mode: m, isWindowButton: win, isMediaApp: media, isDefaultBrowser: browser)
+    }
+    check(!hover(.off, win: false) && !hover(.off, win: true, media: true, browser: true), "previewOffNeverHovers")
+    check(hover(.all, win: true) && hover(.all, win: false), "previewAllHoversEverything")
+    check(hover(.mergedOnly, win: false), "mergedOnlyHoversMergedButton")
+    check(!hover(.mergedOnly, win: true), "mergedOnlySkipsWindowButton")
+    check(hover(.mergedOnly, win: true, media: true), "mergedOnlyKeepsMediaWindowButton")
+    check(hover(.mergedOnly, win: true, browser: true), "mergedOnlyKeepsDefaultBrowserWindowButton")
+
+    check(PreviewPolicy.resolvedMode(stored: nil, legacyEnabled: true) == .all, "migrateLegacyOn")
+    check(PreviewPolicy.resolvedMode(stored: nil, legacyEnabled: false) == .off, "migrateLegacyOff")
+    check(PreviewPolicy.resolvedMode(stored: nil, legacyEnabled: nil) == .mergedOnly, "freshInstallMergedOnly")
+    check(PreviewPolicy.resolvedMode(stored: "off", legacyEnabled: true) == .off, "storedModeWins")
+    check(PreviewPolicy.resolvedMode(stored: "bogus", legacyEnabled: true) == .all, "unknownStoredModeFallsBack")
+
+    // 悬停被模式挡掉的按钮时，别人的预览要收起；自己的（点合并按钮开的）不收；没开着就不用管
+    check(PreviewPolicy.dismissesOnHover(allowed: false, hoveredID: "B", shownID: "A"), "rejectedHoverDismissesOtherPreview")
+    check(!PreviewPolicy.dismissesOnHover(allowed: false, hoveredID: "A", shownID: "A"), "rejectedHoverKeepsOwnPreview")
+    check(!PreviewPolicy.dismissesOnHover(allowed: false, hoveredID: "B", shownID: nil), "rejectedHoverNothingShown")
+    check(!PreviewPolicy.dismissesOnHover(allowed: true, hoveredID: "B", shownID: "A"), "allowedHoverLeavesItToShow")
+}
+
 if failures > 0 { print("\(failures) FAILED"); exit(1) }
 print("ALL PASS")
