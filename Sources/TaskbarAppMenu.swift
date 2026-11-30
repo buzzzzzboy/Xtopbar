@@ -146,6 +146,13 @@ enum TaskbarAppMenu {
         items.append(TaskbarMenuItem(title: "顯示視窗名稱", symbol: "textformat", checked: titled) {
             catalog.setShowsWindowTitle(!titled, for: entry)
         })
+        // 「只在合併按鈕上」时这个 App 只有一扇也照弹预览（个人偏好，不写死名单）。没在运行的固定项没有窗口，不列
+        if entry.isRunning {
+            let listed = catalog.previewsSingleWindow(for: appID)
+            items.append(TaskbarMenuItem(title: "單一視窗也顯示預覽", symbol: "rectangle.on.rectangle", checked: listed) {
+                catalog.setPreviewsSingleWindow(!listed, for: entry)
+            })
+        }
         if entry.isRunning, !entry.isPinned {
             items.append(TaskbarMenuItem(title: "從工作列隱藏此 App", symbol: "eye.slash") {
                 catalog.hide(entry)

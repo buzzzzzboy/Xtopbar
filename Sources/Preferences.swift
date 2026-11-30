@@ -185,6 +185,7 @@ final class Preferences: ObservableObject {
         /// 旧版的预览开关，只在搬迁成 previewMode 时读（不删：降版还能用）
         static let previewEnabled = "previewEnabled"
         static let previewMode    = "previewMode"
+        static let previewSingleWindowApps = "previewSingleWindowApps"
         static let hideMinimized = "hideMinimizedWindows"
         static let glassStyle    = "glassStyle"
         static let idleOpacity   = "idleOpacity"
@@ -242,6 +243,12 @@ final class Preferences: ObservableObject {
     /// 悬停标签时弹不弹窗口缩略预览（关闭 / 只在合并按钮上 / 所有按钮，见 PreviewPolicy）
     @Published var previewMode: PreviewMode = .mergedOnly {
         didSet { d.set(previewMode.rawValue, forKey: Key.previewMode) }
+    }
+
+    /// 「只在合併按鈕上」时，单窗口按钮也照弹预览的 App（bundle id → 名字；存名字是为了没在运行时设置里也认得出）。
+    /// 删到空也照样存空字典 —— key 在不在是「要不要做 v2.17.0 升级预填」的依据，删 key 会让下次启动又填回来
+    @Published var previewSingleWindowApps: [String: String] = [:] {
+        didSet { d.set(previewSingleWindowApps, forKey: Key.previewSingleWindowApps) }
     }
 
     /// 预览里只列「已打开」的窗口，最小化的不列
@@ -571,6 +578,19 @@ final class Preferences: ObservableObject {
         }
         Self.migrateLegacyDefaults(d)
         if d.object(forKey: Key.hideDelay) != nil { hideDelay = d.double(forKey: Key.hideDelay) }
+        // 必须在下面写 previewMode 之前判断：previewMode 写过 = 跑过 v2.17.0（例外还写死在程序里的那版）
+        if let ids = PreviewPolicy.upgradeSeedIDs(hasModeKey: d.object(forKey: Key.previewMode) != nil,
+                                                   hasListKey: d.object(forKey: Key.previewSingleWindowApps) != nil,
+                                                   defaultBrowserID: BrowserProfiles.defaultBrowserID()) {
+            var seeded: [String: String] = [:]
+            for id in ids {   // 没装的 App 不收
+                guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else { continue }
+                seeded[id] = AppNames.localized(url: url) ?? FileManager.default.displayName(atPath: url.path)
+            }
+            previewSingleWindowApps = seeded
+        } else if let map = d.dictionary(forKey: Key.previewSingleWindowApps) as? [String: String] {
+            previewSingleWindowApps = map
+        }
         let legacyPreview = d.object(forKey: Key.previewEnabled) != nil ? d.bool(forKey: Key.previewEnabled) : nil
         previewMode = PreviewPolicy.resolvedMode(stored: d.string(forKey: Key.previewMode), legacyEnabled: legacyPreview)
         if d.object(forKey: Key.hideMinimized) != nil { hideMinimizedWindows = d.bool(forKey: Key.hideMinimized) }
