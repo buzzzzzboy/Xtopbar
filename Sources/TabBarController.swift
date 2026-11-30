@@ -1278,7 +1278,10 @@ final class TabBarController: TabBarHost {
                               anchorInScreen: screenRect,
                               mainPanelFrame: self.panel.frame,
                               hideMinimized: self.prefs.hideMinimizedWindows,
-                              region: self.catalog.screenRegion)
+                              region: self.catalog.screenRegion,
+                              singleWindow: PreviewPolicy.showsSingleWindow(
+                                  mode: self.prefs.previewMode,
+                                  isListed: self.prefs.previewSingleWindowApps[entry.appID] != nil))
         }
         show()
         let signature = { self.engine.windows(of: entry.pid).map { "\($0.id):\($0.isMinimized)" } }

@@ -43,9 +43,36 @@ enum PreviewPolicy {
         }
     }
 
+    /// 只剩一扇窗口的按钮（不管是视窗按钮还是依 App 合并的 App 按钮）弹不弹 ——
+    /// PreviewController.show 用。以前这里看「是不是播放器」，那是按 bundle id 写死的偏好，改成跟清单走
+    static func showsSingleWindow(mode: PreviewMode, isListed: Bool) -> Bool {
+        switch mode {
+        case .off:        return false
+        case .all:        return true
+        case .mergedOnly: return isListed
+        }
+    }
+
     /// v2.17.0 写死的例外（播放器 + 默认浏览器）。只用来给从那版升级的人预填清单，不参与判断
     private static let v217Exceptions = ["com.spotify.client", "com.apple.Music",
                                          "com.sertacozercan.Kaset", "com.sertacozercan.KasetPlus"]
+
+    /// 启动时定出清单：要预填就预填（名字查不到 = 没装，不收），否则用存着的，没存过就是空。
+    /// 永远回非 nil —— 调用方每次启动都要把它写回去，清单 key 才能当「这版跑过了」的记号；
+    /// 否则 previewMode 每次启动都会写，新安装第二次启动就被误认成 v2.17.0 升级而预填。
+    /// 默认浏览器用闭包，只在真要预填时才去问 LaunchServices
+    static func loadSingleWindowApps(stored: [String: String]?, hasModeKey: Bool,
+                                     defaultBrowserID: () -> String?,
+                                     name: (String) -> String?) -> [String: String] {
+        guard stored == nil, hasModeKey,
+              let ids = upgradeSeedIDs(hasModeKey: hasModeKey, hasListKey: false,
+                                       defaultBrowserID: defaultBrowserID()) else {
+            return stored ?? [:]
+        }
+        var seeded: [String: String] = [:]
+        for id in ids { if let n = name(id) { seeded[id] = n } }
+        return seeded
+    }
 
     /// 要不要预填清单：跑过 v2.17.0（previewMode 写过）而清单 key 从没写过 → 回当时的例外名单；
     /// 否则 nil。清单 key 一旦存在（哪怕用户删到空）就再也不预填

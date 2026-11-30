@@ -578,19 +578,16 @@ final class Preferences: ObservableObject {
         }
         Self.migrateLegacyDefaults(d)
         if d.object(forKey: Key.hideDelay) != nil { hideDelay = d.double(forKey: Key.hideDelay) }
-        // 必须在下面写 previewMode 之前判断：previewMode 写过 = 跑过 v2.17.0（例外还写死在程序里的那版）
-        if let ids = PreviewPolicy.upgradeSeedIDs(hasModeKey: d.object(forKey: Key.previewMode) != nil,
-                                                   hasListKey: d.object(forKey: Key.previewSingleWindowApps) != nil,
-                                                   defaultBrowserID: BrowserProfiles.defaultBrowserID()) {
-            var seeded: [String: String] = [:]
-            for id in ids {   // 没装的 App 不收
-                guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else { continue }
-                seeded[id] = AppNames.localized(url: url) ?? FileManager.default.displayName(atPath: url.path)
-            }
-            previewSingleWindowApps = seeded
-        } else if let map = d.dictionary(forKey: Key.previewSingleWindowApps) as? [String: String] {
-            previewSingleWindowApps = map
-        }
+        // 必须在下面写 previewMode 之前定：「previewMode 写过、清单 key 没写过」只会出现在刚跑过 v2.17.0
+        // （例外还写死在程序里的那版）—— 因为从这版起每次启动都会把清单写回去（didSet），哪怕是空的
+        previewSingleWindowApps = PreviewPolicy.loadSingleWindowApps(
+            stored: d.dictionary(forKey: Key.previewSingleWindowApps) as? [String: String],
+            hasModeKey: d.object(forKey: Key.previewMode) != nil,
+            defaultBrowserID: { BrowserProfiles.defaultBrowserID() },
+            name: { id in   // 没装的 App 不收
+                guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else { return nil }
+                return AppNames.localized(url: url) ?? FileManager.default.displayName(atPath: url.path)
+            })
         let legacyPreview = d.object(forKey: Key.previewEnabled) != nil ? d.bool(forKey: Key.previewEnabled) : nil
         previewMode = PreviewPolicy.resolvedMode(stored: d.string(forKey: Key.previewMode), legacyEnabled: legacyPreview)
         if d.object(forKey: Key.hideMinimized) != nil { hideMinimizedWindows = d.bool(forKey: Key.hideMinimized) }
