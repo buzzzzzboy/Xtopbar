@@ -258,7 +258,8 @@ Google Chrome          2              7
 - 關掉之後要 `refresh(minInterval: 0)` 再重新列舉，且**等 200ms** 讓視窗真的消失。重列舉後用視窗伺服器確認視窗**還在**才提示失敗 —— 幽靈卡片（微信掛在螢幕外的主介面）點不動是正常的，不該報錯嚇人
 - **預覽只為「多視窗」服務**：單視窗的 App 點標籤本身就切過去了，再彈預覽純屬打擾。視窗數 < 2 一律不彈（`show` 裡 `hide()` + return，面板若還在螢幕上順手收掉）。視窗剛被關到只剩 1 個時，預覽也會隨之自動收起
 - **預覽模式（`Preferences.previewMode`）在 `schedulePreview` 擋，不進 `show`**：`PreviewPolicy.showsOnHover` 只回答「這個按鈕懸停要不要排預覽」——「只在合併按鈕上」擋掉單視窗按鈕（`entry.window != nil`），使用者例外清單（`Preferences.previewSingleWindowApps`，右鍵「單一視窗也顯示預覽」／設定頁移除）裡的 App 放行。v2.17.0 曾把「播放器＋預設瀏覽器」寫死在這裡，違反「偏好做成設定」（DEV_PRINCIPLES §2），已改成清單；播放條怎麼畫（`PreviewMedia`）是能力，照舊留在程式裡；放行之後 `show` 自己的 ≥ 2 扇／有最小化／播放器規則照舊。點合併按鈕走 `onMergedClick` 直接 `showPreview`，不經過這道判斷，任何模式都彈（那是唯一挑視窗的入口）
-- 例外清單的升級預填（`PreviewPolicy.upgradeSeedIDs`）：`previewMode` 寫過（＝跑過 v2.17.0）而清單 key 從沒寫過，才在讀 `previewMode` **之前**填入 v2.17.0 寫死的那幾個 + 當下的預設瀏覽器（`BrowserProfiles.defaultBrowserID`，問 LaunchServices 誰開 https），沒安裝的不收。清單刪到空也存空字典、不刪 key —— key 在不在就是「預填過沒有」的記號，刪 key 會讓下次啟動又填回來
+- 例外清單的升級預填（`PreviewPolicy.upgradeSeedIDs`）：`previewMode` 寫過（＝跑過 v2.17.0）而清單 key 從沒寫過，才在讀 `previewMode` **之前**填入 v2.17.0 寫死的那幾個 + 當下的預設瀏覽器（`BrowserProfiles.defaultBrowserID`，問 LaunchServices 誰開 https），沒安裝的不收。清單刪到空也存空字典、不刪 key —— key 在不在就是「預填過沒有」的記號，刪 key 會讓下次啟動又填回來。而且**每次啟動都要把清單寫回去**（`loadSingleWindowApps` 永遠回非 nil）：`previewMode` 每次啟動都會寫，第一版只在預填時寫清單，新安裝第二次啟動就變成「mode 有、清單沒有」，被誤當成 v2.17.0 預填（審查抓到，`twoLaunch*` 測試）
+- 依 App 合併的 App 按鈕只剩一扇視窗時，`show` 的 `singleWindow` 參數（`PreviewPolicy.showsSingleWindow`：所有按鈕 → 彈、只在合併按鈕上 → 看清單）決定彈不彈；以前是「是不是播放器」寫死。播放器只剩「一扇都沒有時值不值得彈」這個能力判斷
 - 舊開關 `previewEnabled` 的 key 不刪，只在 `previewMode` 沒寫過（或寫了認不得的值）時搬一次：`true → 所有按鈕`、`false → 關閉`、都沒有 → 只在合併按鈕上。留著舊 key 是為了降版還能讀到原本的開關
 - 卡片標題的字重**不能跟著懸停變**：`.semibold` 比 `.medium` 寬 1~2pt，截斷位置跟著跳，滑鼠橫掃幾張卡時看得見抖
 
