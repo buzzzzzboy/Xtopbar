@@ -16,9 +16,9 @@ cd "$(dirname "$0")/.."
 
 KEYCHAIN="${XTOPBAR_KEYCHAIN:-$HOME/Library/Keychains/xtopbar-signing.keychain-db}"
 KEYCHAIN_PASS="xtopbar"
-# 和 build.sh 的 EXPECTED_CERT_SHA1 一致（从那里读，免得两处不同步）
-SHA1="${EXPECTED_CERT_SHA1:-$(sed -n 's/^EXPECTED_CERT_SHA1="\${EXPECTED_CERT_SHA1:-\([0-9A-Fa-f]*\)}"$/\1/p' build.sh)}"
-[ -n "$SHA1" ] || { echo "✗ 读不到 build.sh 里的 EXPECTED_CERT_SHA1" >&2; exit 1; }
+# 和 build.sh 的 RELEASE_CERT_SHA1 一致（从那里读，免得两处不同步）
+SHA1="${EXPECTED_CERT_SHA1:-$(sed -n 's/^RELEASE_CERT_SHA1="\([0-9A-Fa-f]*\)"$/\1/p' build.sh)}"
+[ -n "$SHA1" ] || { echo "✗ 读不到 build.sh 里的 RELEASE_CERT_SHA1" >&2; exit 1; }
 SHA1="$(printf '%s' "$SHA1" | tr 'a-f' 'A-F')"
 
 has_cert() {
