@@ -294,5 +294,39 @@ do {
     check(!PreviewPolicy.dismissesOnHover(allowed: true, hoveredID: "B", shownID: "A"), "allowedHoverLeavesItToShow")
 }
 
+// MARK: 播放器选单辨认（数据取自实机 AX 读出的 Spotify / Apple Music 选单列）
+
+do {
+    func k(_ vk: Int?, _ mods: Int, _ ch: String? = nil) -> PlayerMenuItem {
+        PlayerMenuItem(virtualKey: vk, cmdChar: ch, modifiers: mods)
+    }
+    let none = k(nil, 8)
+    // Spotify：「檢視」的返回 / 前进是 ⌥⌘←→（mods 2），「播放」选单的播放没有快捷键
+    let spotify: [[PlayerMenuItem]] = [
+        [k(nil, 0, "N"), k(nil, 1, "N")],                                   // 檔案
+        [k(nil, 0, "0"), none, k(123, 2), k(124, 2), none, k(nil, 24, "F")], // 檢視
+        [none, none, k(124, 0), k(123, 0), k(124, 1), k(123, 1), none, k(126, 0), k(125, 0)], // 播放
+    ]
+    check(PlayerMenuMatch.locate(.next, in: spotify) == .init(menu: 2, item: 2), "spotifyNextInPlaybackMenu")
+    check(PlayerMenuMatch.locate(.previous, in: spotify) == .init(menu: 2, item: 3), "spotifyPreviousInPlaybackMenu")
+    check(PlayerMenuMatch.locate(.playPause, in: spotify) == .init(menu: 2, item: 0), "spotifyPlayIsFirstItem")
+
+    // Apple Music：播放是空白键（mods 8），「智選推薦隨機播放」是 ⌥空白键（mods 10）
+    let music: [[PlayerMenuItem]] = [
+        [k(nil, 0, "W"), k(nil, 2, "W")],                                  // 檔案
+        [k(49, 10), k(49, 8, " "), k(nil, 0, "."), k(124, 0), k(123, 0), k(126, 0)], // 控制項目（故意把智選放前面）
+    ]
+    check(PlayerMenuMatch.locate(.playPause, in: music) == .init(menu: 1, item: 1), "musicPlayIsPlainSpace")
+    check(PlayerMenuMatch.locate(.next, in: music) == .init(menu: 1, item: 3), "musicNext")
+    check(PlayerMenuMatch.locate(.previous, in: music) == .init(menu: 1, item: 4), "musicPrevious")
+
+    // 只有 ⌥⌘←→（浏览器的上一页 / 下一页之类）不算播放选单
+    let browser: [[PlayerMenuItem]] = [[k(123, 2), k(124, 2), k(nil, 0, "[")]]
+    check(PlayerMenuMatch.locate(.playPause, in: browser) == nil, "browserHasNoPlaybackMenu")
+    check(PlayerMenuMatch.locate(.next, in: []) == nil, "emptyMenuBar")
+    // 只有 ⌘→ 没有 ⌘← 也不算
+    check(PlayerMenuMatch.locate(.next, in: [[k(124, 0)]]) == nil, "needsBothArrows")
+}
+
 if failures > 0 { print("\(failures) FAILED"); exit(1) }
 print("ALL PASS")

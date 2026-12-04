@@ -29,6 +29,8 @@ Sources/
   WindowPresence.swift       哪些執行中的 App 沒有視窗（「只顯示有視窗的 App」）
   PreviewController.swift    視窗預覽浮層（模型 + 檢視 + 面板 + 點選切視窗）
   PreviewPolicy.swift        視窗預覽模式：懸停彈不彈的判斷 + 舊開關搬遷（純邏輯，可離線測）
+  PlayerMenuMatch.swift      在播放器選單列裡認出播放 / 下一首 / 上一首（靠快捷鍵，純邏輯，可離線測）
+  PlayerControl.swift        用 AX 按指定播放器的播放選單；沒授權 / 認不出才退回媒體鍵
   WindowSwitcher.swift       ⌥Tab 視窗切換器（取窗口 + 格狀排版 + 檢視 + 會話控制）
   WindowSwitcherTap.swift    ⌥Tab 鍵盤鉤子（CGEventTap，會話中接管整個鍵盤）
   FloatingPanel.swift        懸浮面板 + 視窗層命中測試 + 除錯日誌
@@ -303,6 +305,14 @@ Google Chrome          2              7
 - 面板 level 是 `.popUpMenu`，比條和預覽（`.statusBar`）高一層
 - 預設開；開著但鉤子裝不上（還沒授權輔助使用）時每 3 秒重試，授權後不用重啟。使用者在設定裡手動打開卻裝不上，才彈窗並把開關彈回去
 
+### 播放控制：按播放器自己的選單，不靠媒體鍵
+
+- 只送媒體鍵時，系統會把它轉給「正在播放」的 App。瀏覽器播過影片就會搶走這個身分：條上顯示 Spotify，按下去卻控制瀏覽器。現在 `PlayerControl` 改用 AX 按**指定播放器**選單列裡的項目（開始選單、工作列小工具 → 目前顯示的播放器；預覽播放條 → 懸停的 App）。實測 Spotify 在背景時 AXPress 約 6ms 生效、不搶前景
+- **靠快捷鍵認選單，不靠標題**（`PlayerMenuMatch`）：同時有 ⌘→（vk 124）和 ⌘←（vk 123）、修飾鍵只有 ⌘（mods 0）的選單就是播放選單。坑：Spotify「檢視」選單的返回／前進是 ⌥⌘←→（mods 2），⇧⌘←→ 是快轉／倒轉；Apple Music 的播放是空白鍵（vk 49、mods 8＝不含 ⌘），「智選推薦隨機播放」是 ⌥空白鍵（mods 10）。Spotify 的「播放」沒有快捷鍵，取播放選單第一項
+- **不看 enabled**：Apple Music 的項目要等選單打開才驗證，背景讀到的全是停用，不可信
+- 兜底分兩種：沒授權、認不出選單 → 媒體鍵（舊行為）；認出來但按下失敗 → 只記日誌，因為退回媒體鍵多半又控制到瀏覽器。播放器沒在跑時，上一首／下一首不做事，播放鍵照舊先把它開起來
+- AX 逾時設 0.5 秒（`AXUIElementSetMessagingTimeout`）：在主執行緒上，播放器卡住不能拖住整條工作列
+
 ## Dock 化：停靠邊、固定、開始選單
 
 **1. 停靠邊（`DockEdge` / `DockGeometry`）**
@@ -437,6 +447,7 @@ open Xtopbar.app --args --settings      # 直接拉起設定視窗
 open Xtopbar.app --args --test-login    # 跑一遍 SMAppService 註冊/取消註冊並記錄結果
 open Xtopbar.app --args --test-pins       # 列印固定 / 執行分組、兩種停靠邊的條 / 喚出區 / 開始選單位置、一次應用搜尋
 open Xtopbar.app --args --start-menu      # 啟動後直接彈開始選單
+open Xtopbar.app --args --test-player-control  # 用 AX 按 Spotify 播放、1.5 秒後再按一次，看日誌 playerControl 行
 ```
 
 

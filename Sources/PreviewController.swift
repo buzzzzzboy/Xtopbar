@@ -535,8 +535,8 @@ struct PreviewView: View {
 /// 预览面板里的播放条：歌名 / 歌手 + 上一首 / 播放暂停 / 下一首。
 /// 按钮动作在窗口层处理（跟卡片一样），这里只画、上报命中区域。
 ///
-/// 控制走媒体键：系统把它发给「正在播放」的 App，所以两个播放器都开着时，
-/// 控制的是最后放过的那个（不是一定是悬停的这个）
+/// 控制按悬停这个 App 自己的播放选单（`PlayerControl`），不会被浏览器抢走；
+/// 认不出选单的 App（例如 Kaset 若没有 ⌘←/⌘→）才退回媒体键
 struct PreviewMediaBar: View {
     let media: PreviewMedia
     let fallbackTitle: String
@@ -752,10 +752,17 @@ final class PreviewController {
         }
 
         if let c = target.control {
+            // 控制悬停的这个 App，不是系统认定的「正在播放」（那可能是浏览器）
+            let action: PlayerMenuAction
             switch c {
-            case .previous:  MediaKey.post(.previous)
-            case .playPause: MediaKey.post(.play)
-            case .next:      MediaKey.post(.next)
+            case .previous:  action = .previous
+            case .playPause: action = .playPause
+            case .next:      action = .next
+            }
+            if let pid = currentPID {
+                PlayerControl.send(action, toPID: pid)
+            } else {
+                MediaKey.post(action.mediaKey)
             }
         } else if target.onClose {
             closeWindow(at: target.index)
