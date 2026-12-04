@@ -4,9 +4,11 @@ import Combine
 /// 开始菜单底栏的「现正播放」：Spotify / Apple Music。
 ///
 /// - 曲目信息：两家自己广播的分布式通知（不用任何授权，切歌 / 暂停就会发）。
-/// - 播放控制：模拟键盘的媒体键（播放 / 下一首 / 上一首），只要辅助功能授权（条本来就要）。
+/// - 播放控制：用辅助功能按「当前显示的那个播放器」选单列里的播放 / 下一首 / 上一首
+///   （`PlayerControl`），只要辅助功能授权（条本来就要）。
 ///   不用 Apple Event：「自动化」授权在 macOS 27 上会卡住不弹框，发出去只会等到超时。
-///   代价是媒体键发给系统认定的「正在播放」的 App，两个播放器都开着时控制的是最后放过的那个。
+///   早先只送媒体键，系统会转给「正在播放」的 App —— 浏览器放过影片就被它抢走，
+///   现在媒体键只在没授权 / 认不出选单时兜底。
 /// - 封面：Spotify 用通知里的曲目 ID 向 Spotify 公开的 oEmbed 接口要；Apple Music 没有
 ///   不需授权的来源，显示 App 图标。
 ///
@@ -138,11 +140,17 @@ final class NowPlaying: ObservableObject {
         let p = player ?? Preferences.shared.nowPlayingSource.player ?? lastActive ?? .spotify
         // 没在运行：媒体键会被系统发给别的 App（没人在放时甚至会拉起「音乐」），先把它开起来
         guard p.isRunning else { return launch(p) }
-        MediaKey.post(.play)
+        PlayerControl.send(.playPause, toBundleID: p.bundleID)
     }
 
-    func next() { MediaKey.post(.next) }
-    func previous() { MediaKey.post(.previous) }
+    func next() { send(.next) }
+    func previous() { send(.previous) }
+
+    /// 上一首 / 下一首只对当前显示的播放器（呼叫方已确认有曲目，所以 player 必有值）
+    private func send(_ action: PlayerMenuAction) {
+        guard let p = player else { return }
+        PlayerControl.send(action, toBundleID: p.bundleID)
+    }
 
     /// 点曲目信息：切到播放器
     func openPlayer() {
