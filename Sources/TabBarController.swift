@@ -867,6 +867,8 @@ final class TabBarController: TabBarHost {
             return
         }
         lastWarmup = Date()
+        // 各条各自 3 秒问一次，真正放不放行看全局闸门（多萤幕不叠加）
+        guard engine.admitWarmup() else { return }
         let pids = catalog.groups.flatMap { $0.entries }.map(\.pid).filter { $0 > 0 }
         Task { [weak self] in
             guard let self else { return }

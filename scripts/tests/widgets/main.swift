@@ -230,6 +230,25 @@ do {
     check(!TaskbarWidgetList.canAdd(.salary, to: [w(.salary, .afterBar)]), "salaryOnlyOnce")
 }
 
+// 背景预热节流：所有萤幕的条共用一个闸门，10 秒最多放行一次
+do {
+    let t0 = Date(timeIntervalSince1970: 1_000_000)
+    var gate = WarmupGate()
+    check(gate.admit(now: t0), "warmupFirstAdmitted")
+    check(!gate.admit(now: t0.addingTimeInterval(3)), "warmupRejectedWithinInterval")
+    // 被挡的那次不能重新计时，否则不停有人叫就永远不放行
+    check(gate.admit(now: t0.addingTimeInterval(WarmupGate.interval)), "warmupAdmittedAfterInterval")
+
+    // 两块萤幕各一条、各自每 3 秒叫一次（实测出事时的情形）：一分钟只在第 0/12/24/36/48 秒放行
+    var shared = WarmupGate()
+    var admitted = 0
+    for second in stride(from: 0, to: 60, by: 3) {
+        for _ in 0..<2 where shared.admit(now: t0.addingTimeInterval(TimeInterval(second))) { admitted += 1 }
+    }
+    check(admitted == 5, "warmupSharedAcrossBars")
+    check(WarmupGate.prewarmFreshFor > WarmupGate.interval, "prewarmKeepsImagesAcrossTwoWarmups")
+}
+
 // 视窗预览模式：悬停弹不弹 + 旧开关迁移
 do {
     func hover(_ m: PreviewMode, win: Bool, listed: Bool = false) -> Bool {
