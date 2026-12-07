@@ -358,6 +358,13 @@ final class ScreenCaptureEngine: @unchecked Sendable {
         return nil
     }
 
+    /// 背景预热的闸门，所有萤幕的条共用（见 `WarmupGate` 为什么要闸）
+    private var warmupGate = WarmupGate()
+    func admitWarmup(now: Date = Date()) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return warmupGate.admit(now: now)
+    }
+
     /// 预热候选：把缓冲池先填上，悬停时就不用等抓图
     func warmupTargets(perApp: Int = 6, total: Int = 48) -> [UInt32] {
         lock.lock(); defer { lock.unlock() }
@@ -431,7 +438,7 @@ final class ScreenCaptureEngine: @unchecked Sendable {
 
     /// 后台预热：并发抓取，单个失败不影响其它。
     func prewarm(_ windowIDs: [UInt32], maxSize: CGSize, maxConcurrency: Int = 6) {
-        let todo = windowIDs.filter { cached($0, maxAge: 3.0) == nil }
+        let todo = windowIDs.filter { cached($0, maxAge: WarmupGate.prewarmFreshFor) == nil }
         guard !todo.isEmpty, Self.hasPermission else { return }
         Task.detached(priority: .utility) { [weak self] in
             guard let self else { return }

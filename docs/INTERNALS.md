@@ -268,9 +268,10 @@ Google Chrome          2              7
 **7. 預覽速度** — 從舊方案的 ~600–900ms 降到 **~180ms**（實測 176–222ms）：
 
 - **面板一出現就預熱**：背景做一次 SC 列舉 + AX 配對，再把視窗縮圖按 6 路併發抓進 `NSCache`。使用者真正懸停時圖已在快取裡
+- **預熱要節流，而且是全域的**（`WarmupGate`，掛在 `ScreenCaptureEngine.shared`）：不管幾塊螢幕幾條、喚出還是常駐定期，10 秒最多一輪；每輪只補沒圖或超過 30 秒的。每次抓圖 / 列舉，系統的 `replayd` 都要去問 tccd 一次權限 —— 以前每條每 3 秒一輪、把 3 秒前的圖全重抓，兩塊螢幕 1 分鐘替 Xtopbar 問了 600 多次，系統層 tccd 撐到 `Too many open files`、驗不了簽名就判「沒授權」，於是一直彈「Xtopbar 想要錄製螢幕」，設定裡明明勾著。查這類問題看 `/usr/bin/log show --predicate 'process == "tccd"'`（zsh 裡直接打 `log` 會撞到內建指令、什麼都查不到），找 `Failed to match existing code requirement` 和 `Too many open files`
 - **先鋪卡片再補圖**：`show()` 同步用快取鋪滿，缺圖的卡片並行補抓，誰先回來誰更新
 - **防抖 0.28s → 0.12s**：夠濾掉掃過標籤時的抖動，體感接近即時
-- **快取 stale-while-revalidate**：4s 內算新鮮直接複用；過期也是先用舊圖頂上、背景再刷
+- **快取 stale-while-revalidate**：卡片一律先用快取裡的圖頂上（不管多舊），超過 4s 的再補抓換掉。預熱只保證 30 秒內，所以這裡不能只認 4s 內的圖，否則懸停時一片佔位
 - AX 是同步阻塞 API，全部丟進 `Task.detached`；列舉有最短間隔節流，連續懸停不同標籤不會反覆列舉
 
 **8. 動效** — 面板進出場控制在 0.18s 以內，卡片互動 0.13s 以內，不拖效率：

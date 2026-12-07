@@ -941,7 +941,8 @@ final class PreviewController {
                                title: title.isEmpty ? "視窗 \(idx + 1)" : title,
                                frame: win.frame,
                                isMinimized: win.isMinimized,
-                               image: engine.cached(win.id, maxAge: 4.0),
+                               // 旧图先顶上（预热只保证 30 秒内），过期的下面再补抓换掉
+                               image: engine.cached(win.id, maxAge: 0),
                                tabs: win.tabs,
                                profile: profile)
         }

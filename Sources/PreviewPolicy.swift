@@ -99,3 +99,26 @@ enum PreviewPolicy {
         return .mergedOnly
     }
 }
+
+/// 背景预热（条一出现 / 常驻时定期补图）的节流闸门。纯逻辑，所有萤幕的条共用一个
+///（放在 `ScreenCaptureEngine.shared`）。
+///
+/// 为什么要闸：每抓一张缩图、每枚举一次窗口，系统的 replayd 都要去问 tccd 一次权限。
+/// 以前每条每 3 秒预热一轮、把 3 秒前的图全重抓，两块萤幕实测 1 分钟替 Xtopbar 问了 600 多次，
+/// 系统层 tccd 撑到「Too many open files」，验不了签名就当没授权，弹出「Xtopbar 想要录制萤幕」——
+/// 设定里明明勾着。预热是投机的，悬停时 `PreviewController` 会先显示旧图、再补抓过期的
+struct WarmupGate {
+    /// 两次预热至少隔这么久（不管几条、谁叫的）
+    static let interval: TimeInterval = 10
+    /// 预热只补没图或比这旧的；要比 `interval` 长，相邻两轮才不会把同一批图又全抓一遍
+    static let prewarmFreshFor: TimeInterval = 30
+
+    private var last: Date?
+
+    /// 放行就记下时间；被挡的那次不重新计时
+    mutating func admit(now: Date) -> Bool {
+        if let last, now.timeIntervalSince(last) < Self.interval { return false }
+        last = now
+        return true
+    }
+}
