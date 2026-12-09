@@ -357,8 +357,16 @@ final class TaskbarMenuController {
         mainModel.pressed = nil
         mainModel.pointerRow = nil
         pendingPress = nil
-        let frame = setContent(TaskbarMenuItem.tidy(items), sub: false)
+        var frame = setContent(TaskbarMenuItem.tidy(items), sub: false)
+        // XP：保住原本的左上角 —— 第一次右键时「開新視窗」先乐观放着、查完被拿掉，
+        // 往上开的选单不这样就会整个往下跳一列。新大小放不进这块屏才照新内容重摆
+        let old = mainPanel.frame
+        let kept = NSRect(x: old.minX, y: old.maxY - frame.height, width: frame.width, height: frame.height)
+        let screen = NSScreen.screens.first { NSMouseInRect(cursor, $0.frame, false) }?.frame
+        if let screen, screen.contains(kept) { frame = kept }
         mainPanel.setFrame(frame, display: true)
+        TTLog("XP menu update top=\(Int(Self.primaryTop - old.maxY))→\(Int(Self.primaryTop - frame.maxY)) "
+              + "h=\(Int(old.height))→\(Int(frame.height))")
     }
 
     /// - Parameter returnKey: 点到别的 App / 切 App 收起时传 false：键盘别再抢回来

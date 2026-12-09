@@ -618,7 +618,7 @@ do {
 // seedSkipsStateKeys
 do {
     let r = XPDefaults.seed(from: ["ignoredVersion": "2.19.0", "hideSystemDock": true,
-                                   "hasSavedSystemDock": true, "dockEdge": "top", "previewMode": "all"],
+                                   "savedSystemDockValid": true, "dockEdge": "top", "previewMode": "all"],
                             existing: [])
     check(r.keys.sorted() == ["previewMode"], "seedSkipsStateKeys")
 }
@@ -703,6 +703,15 @@ do {
     check(XPClockText.short(d(0, 5), calendar: cal) == "上午 12:05", "clockMidnight")
     check(XPClockText.short(d(12, 0), calendar: cal) == "下午 12:00", "clockNoon")
     check(XPClockText.long(d(15, 42), calendar: cal) == "2026年12月9日 星期三", "clockLongDate")
+}
+
+// XPFlash.phaseDates：閃爍的重畫時間表只排到閃完那一刻（之後穩定橘色，不再每 0.53s 重畫）
+do {
+    let t0 = Date(timeIntervalSince1970: 1000)
+    let mid = XPFlash.phaseDates(start: t0, now: t0.addingTimeInterval(1.0))
+    check(mid.count == 14 && mid.first == t0.addingTimeInterval(1.0)
+          && abs(mid.last!.timeIntervalSince(t0) - 0.53 * 14) < 1e-6, "flashScheduleStopsAtEnd")
+    check(XPFlash.phaseDates(start: t0, now: t0.addingTimeInterval(10)).count == 1, "flashScheduleDoneIsStatic")
 }
 
 // XPStartMenuLayout：開始選單左欄的「最近使用」與拖進資料夾的判定

@@ -14,6 +14,13 @@ enum XPFlash {
         guard elapsed >= 0, elapsed < interval * 2 * Double(flashes) else { return true }
         return Int(elapsed / interval) % 2 == 0
     }
+
+    /// 閃爍按鈕的重畫時間表（`TimelineView(.explicit)`）：現在 + 之後每個相位交界，
+    /// 最後一個是閃完那一刻；之後穩定橘色，不再重畫（不用 `.periodic` 一直每 0.53s 跑下去）
+    static func phaseDates(start: Date, now: Date) -> [Date] {
+        let boundaries = (1...(flashes * 2)).map { start.addingTimeInterval(interval * Double($0)) }
+        return [now] + boundaries.filter { $0 > now }
+    }
 }
 
 /// 通知區時鐘的字串（純邏輯，進 `scripts/test-widgets.sh`）。

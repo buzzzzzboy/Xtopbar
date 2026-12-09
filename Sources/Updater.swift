@@ -215,6 +215,7 @@ final class Updater: ObservableObject {
     }
 
     func check(silent: Bool) {
+        guard !Self.xpDisabled else { return }   // XP 版：除錯引數 --check-update 也不查（來源是主版的 Release）
         guard !phase.isBusy else { return }
         if silent, let last = lastCheck, Date().timeIntervalSince(last) < 3600 { return }
         lastCheck = Date()
@@ -267,6 +268,7 @@ final class Updater: ObservableObject {
     /// 调试用（`--update-install`）：不弹窗，发现新版本就直接装上。
     /// 用来验证「打包 → 上传 → 下载 → 替换」整条链路，省得每次手点。
     func checkAndInstallAutomatically() {
+        guard !Self.xpDisabled else { return }   // XP 版：除錯引數 --update-install 不能把主版裝到 XP 版上
         guard !phase.isBusy else { return }
         phase = .checking
         Task {

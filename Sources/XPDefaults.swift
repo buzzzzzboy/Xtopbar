@@ -11,7 +11,8 @@ enum XPDefaults {
     static let skippedKeys: Set<String> = [
         "ignoredVersion", "autoCheckUpdates",
         "dockEdge", "iconOnly", "glassStyle",
-        "hideSystemDock", "hasSavedSystemDock",
+        "hideSystemDock",
+        // 系統 Dock 原值（`Preferences.hasSavedSystemDock` 實際存成 savedSystemDockValid）
         "savedSystemDockAutohide", "savedSystemDockDelay", "savedSystemDockValid",
         "migratedFromTopTab",
     ]

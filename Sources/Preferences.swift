@@ -591,7 +591,9 @@ final class Preferences: ObservableObject {
         guard !d.bool(forKey: XPDefaults.seededFlag) else { return }
         d.set(true, forKey: XPDefaults.seededFlag)
         guard let src = d.persistentDomain(forName: XPDefaults.sourceDomain) else { return }
-        let existing = Set(d.dictionaryRepresentation().keys)
+        // 只看 XP 自己這個域：dictionaryRepresentation 還含全域 / 註冊域，同名的 key 會被誤當成「已有」而漏複製
+        let own = Bundle.main.bundleIdentifier.flatMap { d.persistentDomain(forName: $0) } ?? [:]
+        let existing = Set(own.keys)
         for (key, value) in XPDefaults.seed(from: src, existing: existing) { d.set(value, forKey: key) }
     }
 

@@ -192,7 +192,8 @@ struct XPTaskbarView: View {
     @ViewBuilder
     private func taskButton(_ entry: AppEntry) -> some View {
         if catalog.attentionTabIDs.contains(entry.id), let start = catalog.attentionStart[entry.id] {
-            TimelineView(.periodic(from: start, by: XPFlash.interval)) { context in
+            // 只排到閃完那一刻：之後是穩定橘色，不必再每 0.53s 重畫
+            TimelineView(.explicit(XPFlash.phaseDates(start: start, now: Date()))) { context in
                 // 加一點點：剛好落在相位邊界時浮點除法可能少算一格
                 taskButton(entry, orange: XPFlash.isOrange(elapsed: context.date.timeIntervalSince(start) + 0.001))
             }
