@@ -1,0 +1,280 @@
+import Foundation
+import CoreGraphics
+
+/// XP Luna 藍的所有色碼、漸層停點、尺寸與字型名單。
+/// 純 Foundation / CoreGraphics，進 `scripts/test-widgets.sh` 獨立測試；SwiftUI 的
+/// `Color` / `LinearGradient` / `Font` 由 `XPTheme.swift` 從這裡組出來。
+/// 每一組數值只在這裡出現一次，畫面檔只引用名稱。
+/// 數值來源：設計文件附錄「XP 視覺規格」（1 XP px = 1pt）。標 `// ≈ 待截圖校正` 的是附錄的
+/// 近似值；標 `// 附錄未給` 的是附錄沒寫、畫元件又非有不可，先照 XP 印象填的值。
+enum XPValues {
+    /// 半透明色：色碼 + 不透明度
+    typealias Tint = (hex: String, alpha: Double)
+    /// 漸層停點：色碼 + 位置（0…1，上 → 下）
+    typealias Stops = [(String, Double)]
+
+    /// 解析 `#RRGGBB` 或 `#RRGGBBAA`；少了 `#`、長度不對或有非十六進位字元一律 nil
+    static func rgba(_ hex: String) -> (r: Double, g: Double, b: Double, a: Double)? {
+        guard hex.hasPrefix("#") else { return nil }
+        let digits = hex.dropFirst()
+        guard digits.count == 6 || digits.count == 8,
+              digits.allSatisfy(\.isHexDigit),
+              let value = UInt64(digits, radix: 16) else { return nil }
+        let full = digits.count == 6 ? (value << 8) | 0xFF : value
+        func byte(_ shift: UInt64) -> Double { Double((full >> shift) & 0xFF) / 255.0 }
+        return (byte(24), byte(16), byte(8), byte(0))
+    }
+
+    // MARK: - 字型
+
+    /// 繁中 XP 的介面字是新細明體；Tahoma 沒有中文字形，不指定的話 CoreText 會退回蘋方（Mac 味重）
+    static let chineseFontCandidates = ["PMingLiU", "新細明體", "LiSong Pro"]
+    static let chineseFontLastResort = "PingFang TC"
+
+    /// 依序挑第一個裝了的中文字型家族；都沒有才用蘋方
+    static func chineseFontFamily(installed: Set<String>) -> String {
+        chineseFontCandidates.first(where: installed.contains) ?? chineseFontLastResort
+    }
+
+    static let latinFontFamily = "Tahoma"
+    static let titleFontFamily = "Trebuchet MS"   // 標題列用它的 Bold
+    static let uiFontSize: CGFloat = 11            // ≈ XP 的 Tahoma 8pt
+    static let titleFontSize: CGFloat = 13
+
+    // MARK: - 共用狀態
+
+    /// 選單、開始選單的 hover / 選中反白（附錄「開始選單」hover 與「右鍵選單」選中同色）
+    static let selectionFill = "#316AC5"
+    static let selectionText = "#FFFFFF"
+
+    // MARK: - 工作列
+
+    static let taskbarHeight: CGFloat = 30
+    static let taskbarStops: Stops = [                                     // ≈ 待截圖校正
+        ("#1F2F86", 0.00), ("#3165C4", 0.03), ("#3682E5", 0.06), ("#4490E6", 0.10),
+        ("#3883E5", 0.12), ("#2B71E0", 0.15), ("#2663DA", 0.18), ("#235BD6", 0.20),
+        ("#2258D5", 0.23), ("#2157D6", 0.38), ("#245DDB", 0.54), ("#2562DF", 0.86),
+        ("#245FDC", 0.89), ("#2158D4", 0.92), ("#1D4EC0", 0.95), ("#1941A5", 0.98),
+    ]
+
+    // MARK: - 工作列按鈕
+
+    static let taskButtonHeight: CGFloat = 22
+    static let taskButtonTopInset: CGFloat = 4          // ≈ 待截圖校正（附錄 2–4）
+    static let taskButtonMax: CGFloat = 160
+    static let taskButtonMin: CGFloat = 60
+    static let taskButtonGap: CGFloat = 3
+    static let taskButtonCornerRadius: CGFloat = 3      // ≈ 待截圖校正（2–3）
+    static let taskButtonIconSize: CGFloat = 16
+    static let taskButtonIconLeading: CGFloat = 8       // ≈ 待截圖校正
+    static let taskButtonTextLeading: CGFloat = 27      // ≈ 待截圖校正
+    static let taskButtonText = "#FFFFFF"
+
+    static let taskButtonNormal = "#3C81F3"
+    static let taskButtonHover = "#53A3FF"
+    /// 按下、前景、前景 + 按下 都是這個色
+    static let taskButtonPressed = "#1E52B7"
+    static let taskButtonActiveHover = "#3576F3"
+    /// 一般（凸起）：右側 1px 暗、左上 1px 亮
+    static let taskButtonRaisedDark: Tint = ("#000000", 0.3)
+    static let taskButtonRaisedLight: Tint = ("#FFFFFF", 0.2)
+    /// 凹下：四周 1px 暗暈（附錄 .2~.3）+ 左側 1px 深色
+    static let taskButtonSunkenGlow: Tint = ("#000000", 0.25)  // ≈ 待截圖校正
+    static let taskButtonSunkenLeft: Tint = ("#000000", 0.7)
+    /// 需要注意（橘）：上 → 下，白字；hover 再亮一階（用 `hoverBrighten`）
+    static let taskButtonAttentionStops: Stops = [("#FBB04C", 0), ("#E8851C", 1)]  // ≈ 待截圖校正
+
+    // MARK: - 開始鈕
+
+    static let startButtonWidth: CGFloat = 99           // ≈ 待截圖校正（附錄 96–103）
+    static let startButtonCornerRadius: CGFloat = 10    // ≈ 待截圖校正（右上 / 右下 8–12）
+    static let startButtonStops: Stops = [              // ≈ 待截圖校正（附錄只給色序，位置自訂）
+        ("#79C17A", 0.00), ("#4BA84B", 0.12), ("#3C9A3C", 0.50), ("#2F8A2F", 0.85), ("#276E27", 1.00),
+    ]
+    static let startLabelText = "#FFFFFF"
+    static let startLabelSize: CGFloat = 15             // ≈ 待截圖校正（14–15）
+    static let startLabelShadow: Tint = ("#000000", 0.6)  // ≈ 待截圖校正（.5~.7），1px 右下
+    static let startLabelSkewDegrees: Double = 11       // 設計文件「字型」：仿射斜切 10–12°
+    static let startLogoSize: CGFloat = 20              // ≈ 待截圖校正（19–20）
+    static let startLogoLeading: CGFloat = 7            // ≈ 待截圖校正（6–8）
+    /// hover 提亮（5–10%）；開始鈕與注意狀態 hover 共用
+    static let hoverBrighten: Double = 0.08             // ≈ 待截圖校正
+    /// 按下 ≈ 85% 亮度
+    static let pressedBrightness: Double = 0.85
+
+    // MARK: - 快速啟動
+
+    static let quickLaunchCellWidth: CGFloat = 23       // 附錄 22–23
+    static let quickLaunchCellHeight: CGFloat = 22
+    static let quickLaunchIconSize: CGFloat = 16
+    static let quickLaunchHoverCorner: CGFloat = 2      // ≈ 待截圖校正（2–3）
+    static let quickLaunchHoverFill: Tint = ("#FFFFFF", 0.18)  // ≈ 待截圖校正（.15~.2）
+    static let quickLaunchHoverBorder = "#6BA3F5"       // ≈ 待截圖校正
+    static let quickLaunchPressedFill = "#1C4FB5"       // ≈ 待截圖校正，內陰影同工作列按鈕凹下
+
+    // MARK: - 通知區
+
+    static let trayStops: Stops = [                                         // ≈ 待截圖校正
+        ("#0C59B9", 0.01), ("#139EE9", 0.06), ("#18B5F2", 0.10), ("#139BEB", 0.14),
+        ("#1290E8", 0.19), ("#0D8DEA", 0.63), ("#0D9FF1", 0.81), ("#0F9EED", 0.88),
+        ("#119BE9", 0.91), ("#1392E2", 0.94), ("#137ED7", 0.97), ("#095BC9", 1.00),
+    ]
+    static let trayEdgeOuter = "#1042AF"                // 左緣 1px
+    static let trayEdgeInner = "#18BBFF"                // 內側 1px
+    static let trayEdgeWidth: CGFloat = 2               // 上面兩條線合計
+    static let trayIconSize: CGFloat = 16
+    static let trayIconSpacing: CGFloat = 4             // ≈ 待截圖校正（2–6）
+    static let traySidePadding: CGFloat = 10            // ≈ 待截圖校正（左右各 ~10）
+    /// 通知區除了圖示與時鐘之外固定佔的寬：左右各 `traySidePadding` + 左緣兩條線
+    static let trayBasePadding: CGFloat = traySidePadding * 2 + trayEdgeWidth
+    static let trayClockText = "#FFFFFF"
+    static let trayChevronSize: CGFloat = 16            // ≈ 待截圖校正（« 鈕 15–17；底色附錄未給）
+
+    /// 工作列左右兩端另外保留的水平空白。XP 開始鈕左邊直角貼齊螢幕、通知區貼齊右緣，
+    /// 兩端都沒有留白，所以是 0；留著這個名稱是讓排版公式（Task 4）照主版的寫法扣掉它
+    static let barSidePadding: CGFloat = 0
+
+    // MARK: - 開始選單
+
+    static let startBannerHeight: CGFloat = 60          // ≈ 待截圖校正（54–64）
+    static let startBannerCornerRadius: CGFloat = 7     // ≈ 待截圖校正（5–8）
+    static let startBannerStops: Stops = [              // ≈ 待截圖校正
+        ("#1868CE", 0.00), ("#3A87EF", 0.85), ("#4791EB", 1.00),
+    ]
+    /// 上緣偏下 ~3px 的半透明白亮帶
+    static let startBannerShineOffset: CGFloat = 3      // ≈ 待截圖校正
+    static let startBannerShineHeight: CGFloat = 1      // 附錄未給
+    static let startBannerShine: Tint = ("#FFFFFF", 0.3)  // 附錄未給
+    static let startBannerNameSize: CGFloat = 14        // ≈ 待截圖校正
+    static let startBannerNameShadow: Tint = ("#000000", 0.7)  // 1px 1px
+    /// 橫幅下的橘色淡出線：transparent → #DA884A → transparent
+    static let startOrangeLineHeight: CGFloat = 2
+    static let startOrangeLine = "#DA884A"
+    static let startMenuBorder = "#4282D6"              // ≈ 待截圖校正
+    static let startMenuBannerSeparator = "#385DE7"
+
+    static let startLeftWidth: CGFloat = 190            // ≈ 待截圖校正
+    static let startLeftFill = "#FFFFFF"
+    static let startLeftItemHeight: CGFloat = 34        // ≈ 待截圖校正
+    static let startLeftIconSize: CGFloat = 32
+    static let startLeftSubtitle: Tint = ("#000000", 0.4)
+    static let startLeftSeparator: Tint = ("#000000", 0.1)  // 中段；兩端淡出
+
+    static let startRightFill = "#D3E5FA"               // ≈ 待截圖校正
+    static let startRightDivider = "#95BDEE"            // ≈ 待截圖校正，左側 1px
+    static let startRightText = "#00136B"
+    static let startRightItemHeight: CGFloat = 26       // ≈ 待截圖校正
+    static let startRightIconSize: CGFloat = 24         // ≈ 待截圖校正（22–24）
+    static let startRightSeparator = "#87B3E2"          // ≈ 待截圖校正，中段
+
+    static let allProgramsBadgeSize: CGFloat = 19       // ≈ 待截圖校正（18–20）
+
+    static let startBottomHeight: CGFloat = 36          // ≈ 待截圖校正
+    static let startBottomStops: Stops = [("#4282D6", 0), ("#0F61CB", 1)]
+    static let startBottomText = "#FFFFFF"
+    static let startBottomIconSize: CGFloat = 22
+    static let startBottomHoverFill: Tint = ("#3C50D2", 0.5)  // ≈ 待截圖校正，rgba(60,80,210,.5)
+
+    // MARK: - 平面選單（右鍵、層疊）
+
+    static let menuFill = "#FFFFFF"
+    static let menuBorder = "#ACA899"                   // ≈ 待截圖校正，1px、直角
+    static let menuText = "#000000"
+    static let menuDisabledText = "#ACA899"
+    static let menuItemHeight: CGFloat = 19             // ≈ 待截圖校正（17–19；新細明體 19–20）
+    static let menuIconItemHeight: CGFloat = 22         // ≈ 待截圖校正（層疊選單帶 16pt 圖示）
+    static let menuIconSize: CGFloat = 16
+    static let menuTextLeading: CGFloat = 20            // ≈ 待截圖校正（17–20，含勾選欄）
+    static let menuIconTextLeading: CGFloat = 26        // 附錄未給：帶圖示時圖示欄較寬
+    static let menuTrailingPadding: CGFloat = 17        // 附錄未給：右側留給 ▶ 的欄
+    static let menuShortcutGap: CGFloat = 20            // 附錄未給：標題與快捷鍵最小間距
+    static let menuPanelPadding: CGFloat = 2            // 附錄未給：外框內上下留白
+    static let menuSeparatorPadding: CGFloat = 3        // ≈ 待截圖校正（3–4）
+    static let menuSubmenuArrow = CGSize(width: 4, height: 7)  // ≈ 待截圖校正
+    static let menuShadowOffset: CGFloat = 4            // ≈ 待截圖校正，右下柔和陰影
+    static let menuShadow: Tint = ("#000000", 0.35)     // 附錄未給
+    /// 右鍵 / 層疊選單開啟的淡入（全 XP 版唯一的動畫）
+    static let menuFadeIn: Double = 0.15
+
+    // MARK: - 視窗外框
+
+    static let titleBarActiveStops: Stops = [           // ≈ 待截圖校正
+        ("#0997FF", 0.00), ("#0053EE", 0.08), ("#0050EE", 0.40),
+        ("#0066FF", 0.88), ("#005BFF", 0.95), ("#003DD7", 0.96),
+    ]
+    /// 非作用中標題列：XP 版的浮窗一律畫作用中配色，不用；留參考
+    static let titleBarInactiveStops: Stops = [         // ≈ 待截圖校正
+        ("#7697E7", 0.00), ("#97B4E9", 0.08), ("#7996DE", 0.25), ("#82A9E9", 0.81), ("#ABBAE3", 1.00),
+    ]
+    static let titleInactiveText = "#D8E4F8"            // ≈ 待截圖校正，同上不用
+    static let titleBarHeight: CGFloat = 29             // 附錄未給：XP 標題列 25 + 上框
+    static let titleBarCornerRadius: CGFloat = 8        // 設計文件 7–8
+    static let titleText = "#FFFFFF"
+    static let titleTextShadow = "#0F1089"              // ≈ 待截圖校正，1px
+    static let titleIconSize: CGFloat = 16
+    static let titleBarSpacing: CGFloat = 4             // 附錄未給：圖示與標題字的間距
+    static let titleBarPadding: CGFloat = 5             // 附錄未給：圖示 / 關閉鈕離邊
+    /// 左右下 3px 邊，外 → 內
+    static let frameEdges = ["#00138C", "#001EA0", "#003BDA"]  // ≈ 待截圖校正
+    /// 標題列左上內側亮邊，外 → 內
+    static let frameHighlights = ["#0831D9", "#166AEE"]        // ≈ 待截圖校正
+    static let frameBody = "#ECE9D8"
+
+    static let closeButtonSize: CGFloat = 21
+    static let closeButtonCornerRadius: CGFloat = 3
+    static let closeButtonBorder = "#FFFFFF"
+    static let closeButtonFill = "#E0573B"              // ≈ 待截圖校正，左上亮右下暗
+    static let closeButtonPressed = "#B33B1E"           // ≈ 待截圖校正
+    /// 左上亮、右下暗：主色往白 / 黑混的比例（附錄未給）
+    static let closeButtonLightMix: Double = 0.3
+    static let closeButtonDarkMix: Double = 0.2
+    /// hover「更亮偏白高光」：左上往白混的比例（附錄未給）
+    static let closeButtonHoverMix: Double = 0.4
+    static let closeButtonPressedShadow: Tint = ("#000000", 0.5)  // 附錄只寫「內陰影」
+    static let closeButtonGlyph = "#FFFFFF"
+    /// × 佔按鈕邊長的比例與筆畫（21pt 時約 9pt 寬、2pt 粗；附錄未給）
+    static let closeGlyphRatio: CGFloat = 0.43
+    static let closeGlyphStrokeRatio: CGFloat = 0.1
+
+    // MARK: - 控件
+
+    static let tooltipFill = "#FFFFE1"
+    static let tooltipBorder = "#000000"
+    static let tooltipText = "#000000"
+    static let tooltipPaddingV: CGFloat = 2
+    static let tooltipPaddingH: CGFloat = 4
+    static let tooltipShadow: Tint = ("#000000", 0.3)   // 附錄只寫「陰影」
+    static let tooltipDelay: Double = 0.5
+
+    static let textFieldFill = "#FFFFFF"
+    static let textFieldBorder = "#7F9DB9"
+    static let textFieldText = "#000000"
+    static let textFieldPaddingH: CGFloat = 3           // 附錄未給
+    static let textFieldPaddingV: CGFloat = 2           // 附錄未給
+
+    static let buttonBorder = "#003C74"
+    static let buttonCornerRadius: CGFloat = 3
+    static let buttonStops: Stops = [("#FFFFFF", 0), ("#ECEBE6", 0.86), ("#D6D0C5", 1)]  // ≈ 底部那條位置自訂
+    static let buttonText = "#000000"
+    static let buttonHoverRing: Stops = [("#FFF0CF", 0), ("#F89B2B", 1)]    // 內側橘邊，上 → 下
+    static let buttonDefaultRing: Stops = [("#CEE7FF", 0), ("#6982EE", 1)]  // 內側藍邊，上 → 下
+    static let buttonRingWidth: CGFloat = 2             // 附錄未給
+    static let buttonPressedFill = "#E5E4DD"
+    static let buttonDisabledText = "#ACA899"
+    static let buttonDisabledBorder = "#C9C7BA"
+    static let buttonDisabledFill = "#F5F4EA"
+    static let buttonPaddingH: CGFloat = 8              // 附錄未給
+    static let buttonMinWidth: CGFloat = 75             // 附錄未給：XP 標準按鈕 75×23
+    static let buttonHeight: CGFloat = 23               // 附錄未給
+
+    /// 頁籤：選中 / hover 上緣 1px `#E68B2C` 再往下 2px `#FFC83C`
+    static let tabTopLine = "#E68B2C"
+    static let tabTopGlow = "#FFC83C"
+    static let tabBorder = "#919B9C"                    // 附錄未給
+    static let tabStops: Stops = [("#FFFFFF", 0), ("#ECEBE5", 1)]  // 附錄未給：未選中頁籤
+    static let tabPanelFill = "#FCFCFE"                 // 附錄未給：選中頁籤與面板
+    static let tabCornerRadius: CGFloat = 3             // 附錄未給
+    static let tabHeight: CGFloat = 20                  // 附錄未給
+    static let tabSelectedRise: CGFloat = 2             // 附錄未給：選中頁籤高出一截
+    static let tabPaddingH: CGFloat = 6                 // 附錄未給
+}

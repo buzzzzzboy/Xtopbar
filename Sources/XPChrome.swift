@@ -1,0 +1,439 @@
+import AppKit
+import SwiftUI
+
+// XP 版共用元件：視窗外框、關閉鈕、平面選單、按鈕、頁籤、文字框、黃色提示框、斜切文字。
+// 數值一律取自 `XPValues`（經 `XPTheme` 轉色）。元件本身沒有狀態，外觀由呼叫端給的狀態決定；
+// 狀態切換要瞬間（XP 沒有過場），所以每個會隨狀態變的元件都把動畫關掉。
+
+/// 按鈕類元件的三種滑鼠狀態
+enum XPPressState { case normal, hover, pressed }
+
+private extension View {
+    /// XP 的 hover / 按下 / 選中都是瞬間切換：就算呼叫端包在 withAnimation 裡也不補間
+    func xpInstant() -> some View { transaction { $0.animation = nil } }
+}
+
+// MARK: - 關閉鈕
+
+/// 橘紅底、1px 白邊、小圓角、白色粗 ×。預覽卡片用縮小版（傳 `size`）
+struct XPCloseButton: View {
+    let state: XPPressState
+    var size: CGFloat = XPValues.closeButtonSize
+
+    var body: some View {
+        let scale = size / XPValues.closeButtonSize
+        let shape = RoundedRectangle(cornerRadius: XPValues.closeButtonCornerRadius * scale)
+        ZStack {
+            switch state {
+            case .pressed:
+                // 按下：變暗、凹下（左上內陰影）
+                shape.fill(XPTheme.color(XPValues.closeButtonPressed)
+                    .shadow(.inner(color: XPTheme.color(XPValues.closeButtonPressedShadow),
+                                   radius: scale, x: scale, y: scale)))
+            case .hover:
+                shape.fill(LinearGradient(colors: [
+                    XPTheme.shaded(XPValues.closeButtonFill, XPValues.closeButtonHoverMix),
+                    XPTheme.shaded(XPValues.closeButtonFill, XPValues.closeButtonLightMix / 2),
+                    XPTheme.color(XPValues.closeButtonFill),
+                ], startPoint: .topLeading, endPoint: .bottomTrailing))
+            case .normal:
+                shape.fill(LinearGradient(colors: [
+                    XPTheme.shaded(XPValues.closeButtonFill, XPValues.closeButtonLightMix),
+                    XPTheme.color(XPValues.closeButtonFill),
+                    XPTheme.shaded(XPValues.closeButtonFill, -XPValues.closeButtonDarkMix),
+                ], startPoint: .topLeading, endPoint: .bottomTrailing))
+            }
+            shape.strokeBorder(XPTheme.color(XPValues.closeButtonBorder), lineWidth: max(1, scale))
+            XPCrossGlyph()
+                .stroke(XPTheme.color(XPValues.closeButtonGlyph),
+                        style: StrokeStyle(lineWidth: size * XPValues.closeGlyphStrokeRatio, lineCap: .square))
+                .frame(width: size * XPValues.closeGlyphRatio, height: size * XPValues.closeGlyphRatio)
+                .offset(x: state == .pressed ? scale : 0, y: state == .pressed ? scale : 0)
+        }
+        .frame(width: size, height: size)
+        .xpInstant()
+    }
+}
+
+private struct XPCrossGlyph: Shape {
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        p.move(to: CGPoint(x: rect.minX, y: rect.minY)); p.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+        p.move(to: CGPoint(x: rect.maxX, y: rect.minY)); p.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+        return p
+    }
+}
+
+// MARK: - 視窗外框
+
+/// XP 作用中視窗：藍色漸層標題列（上緣圓角）+ 左右下 3px 藍邊 + 米色本體。
+/// 浮窗多半不是 key window，XP 版一律畫作用中配色。`closeState` 為 nil 就不畫關閉鈕
+struct XPWindowFrame<Content: View>: View {
+    let title: String
+    let icon: NSImage?
+    let closeState: XPPressState?
+    let content: Content
+
+    init(title: String, icon: NSImage?, closeState: XPPressState?, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.icon = icon
+        self.closeState = closeState
+        self.content = content()
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            titleBar
+            framedBody
+        }
+    }
+
+    private var titleBar: some View {
+        let r = XPValues.titleBarCornerRadius
+        let shape = UnevenRoundedRectangle(topLeadingRadius: r, topTrailingRadius: r)
+        return HStack(spacing: XPValues.titleBarSpacing) {
+            if let icon {
+                Image(nsImage: icon).resizable().interpolation(.high)
+                    .frame(width: XPValues.titleIconSize, height: XPValues.titleIconSize)
+            }
+            Text(title)
+                .font(XPFont.title(XPValues.titleFontSize))
+                .foregroundStyle(XPTheme.color(XPValues.titleText))
+                .shadow(color: XPTheme.color(XPValues.titleTextShadow), radius: 0, x: 1, y: 1)
+                .lineLimit(1)
+            Spacer(minLength: XPValues.titleBarSpacing)
+            if let closeState { XPCloseButton(state: closeState) }
+        }
+        .padding(.horizontal, XPValues.titleBarPadding)
+        .frame(height: XPValues.titleBarHeight)
+        .frame(maxWidth: .infinity)
+        .background(shape.fill(XPTheme.titleBarActive))
+        // 外圈一條暗邊，左上內側再一條亮邊
+        .overlay(shape.strokeBorder(XPTheme.color(XPValues.frameHighlights[0]), lineWidth: 1))
+        .overlay(XPTopLeftEdge(radius: r - 1).inset(by: 1.5)
+            .stroke(XPTheme.color(XPValues.frameHighlights[1]), lineWidth: 1))
+    }
+
+    /// 左右下各 3 條 1px 邊，外 → 內
+    private var framedBody: some View {
+        let sides: Edge.Set = [.leading, .trailing, .bottom]
+        let edges = XPValues.frameEdges
+        return content
+            .background(XPTheme.frameBody)
+            .padding(sides, 1).background(XPTheme.color(edges[2]))
+            .padding(sides, 1).background(XPTheme.color(edges[1]))
+            .padding(sides, 1).background(XPTheme.color(edges[0]))
+    }
+}
+
+/// 只有左邊與上緣（含左上圓角）的線，畫標題列內側亮邊
+private struct XPTopLeftEdge: InsettableShape {
+    let radius: CGFloat
+    var insetAmount: CGFloat = 0
+
+    func path(in rect: CGRect) -> Path {
+        let r = rect.insetBy(dx: insetAmount, dy: insetAmount)
+        let radius = max(0, radius - insetAmount)
+        var p = Path()
+        p.move(to: CGPoint(x: r.minX, y: rect.maxY))
+        p.addLine(to: CGPoint(x: r.minX, y: r.minY + radius))
+        p.addArc(center: CGPoint(x: r.minX + radius, y: r.minY + radius), radius: radius,
+                 startAngle: .degrees(180), endAngle: .degrees(270), clockwise: false)
+        p.addLine(to: CGPoint(x: r.maxX - radius, y: r.minY))
+        return p
+    }
+
+    func inset(by amount: CGFloat) -> XPTopLeftEdge {
+        var s = self
+        s.insetAmount += amount
+        return s
+    }
+}
+
+// MARK: - 平面選單
+
+/// 右鍵 / 層疊選單的底板：白底、1px 灰邊、直角、右下柔和陰影。
+/// 陰影畫在面板外，承載它的視窗要多留 `XPValues.menuShadowOffset` 的邊
+struct XPMenuPanel<Content: View>: View {
+    let content: Content
+
+    init(@ViewBuilder content: () -> Content) { self.content = content() }
+
+    var body: some View {
+        let offset = XPValues.menuShadowOffset / 2
+        VStack(alignment: .leading, spacing: 0) { content }
+            .padding(XPValues.menuPanelPadding)
+            .background(Rectangle().fill(XPTheme.color(XPValues.menuFill))
+                .shadow(color: XPTheme.color(XPValues.menuShadow), radius: offset, x: offset, y: offset))
+            .overlay(Rectangle().strokeBorder(XPTheme.color(XPValues.menuBorder), lineWidth: 1))
+    }
+}
+
+/// 選單項目：左邊勾選 / 圖示欄、預設動作粗體、快捷鍵靠右、子選單實心 ▶。
+/// 選中 `#316AC5` 底白字；停用灰字，選中時照樣反白（XP 行為）
+struct XPMenuRow: View {
+    let title: String
+    let icon: NSImage?
+    let selected: Bool
+    let enabled: Bool
+    let isDefault: Bool
+    let hasSubmenu: Bool
+    let shortcut: String?
+
+    init(title: String, icon: NSImage? = nil, selected: Bool = false, enabled: Bool = true,
+         isDefault: Bool = false, hasSubmenu: Bool = false, shortcut: String? = nil) {
+        self.title = title
+        self.icon = icon
+        self.selected = selected
+        self.enabled = enabled
+        self.isDefault = isDefault
+        self.hasSubmenu = hasSubmenu
+        self.shortcut = shortcut
+    }
+
+    private var textColor: Color {
+        if !enabled { return XPTheme.color(XPValues.menuDisabledText) }
+        return XPTheme.color(selected ? XPValues.selectionText : XPValues.menuText)
+    }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ZStack {
+                if let icon {
+                    Image(nsImage: icon).resizable().interpolation(.high)
+                        .frame(width: XPValues.menuIconSize, height: XPValues.menuIconSize)
+                }
+            }
+            .frame(width: icon == nil ? XPValues.menuTextLeading : XPValues.menuIconTextLeading)
+            Text(title)
+                .font(XPFont.ui(XPValues.uiFontSize, bold: isDefault))
+                .lineLimit(1)
+            Spacer(minLength: XPValues.menuShortcutGap)
+            if let shortcut {
+                Text(shortcut).font(XPFont.ui(XPValues.uiFontSize)).lineLimit(1)
+            }
+            ZStack {
+                if hasSubmenu {
+                    XPSubmenuArrow().fill(textColor)
+                        .frame(width: XPValues.menuSubmenuArrow.width, height: XPValues.menuSubmenuArrow.height)
+                }
+            }
+            .frame(width: XPValues.menuTrailingPadding)
+        }
+        .foregroundStyle(textColor)
+        .frame(height: icon == nil ? XPValues.menuItemHeight : XPValues.menuIconItemHeight)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(selected ? XPTheme.selection : .clear)
+        .xpInstant()
+    }
+}
+
+/// 子選單的實心右箭頭
+struct XPSubmenuArrow: Shape {
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        p.move(to: CGPoint(x: rect.minX, y: rect.minY))
+        p.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
+        p.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+        p.closeSubpath()
+        return p
+    }
+}
+
+/// 選單分隔線：1px 灰、上下留白
+struct XPMenuSeparator: View {
+    var body: some View {
+        Rectangle().fill(XPTheme.color(XPValues.menuBorder))
+            .frame(height: 1)
+            .padding(.vertical, XPValues.menuSeparatorPadding)
+    }
+}
+
+// MARK: - 按鈕
+
+/// XP 按鈕：深藍 1px 邊、圓角 3、白 → 米灰漸層。hover 內側橘邊、預設 / 焦點內側藍邊、
+/// 按下變平、停用灰字灰邊
+struct XPPushButton: View {
+    let title: String
+    let state: XPPressState
+    let isDefault: Bool
+    let enabled: Bool
+
+    init(title: String, state: XPPressState = .normal, isDefault: Bool = false, enabled: Bool = true) {
+        self.title = title
+        self.state = state
+        self.isDefault = isDefault
+        self.enabled = enabled
+    }
+
+    /// 內側那圈色邊：hover 優先於預設；按下、停用都沒有
+    private var ring: XPValues.Stops? {
+        guard enabled, state != .pressed else { return nil }
+        if state == .hover { return XPValues.buttonHoverRing }
+        return isDefault ? XPValues.buttonDefaultRing : nil
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: XPValues.buttonCornerRadius)
+        Text(title)
+            .font(XPFont.ui(XPValues.uiFontSize))
+            .foregroundStyle(XPTheme.color(enabled ? XPValues.buttonText : XPValues.buttonDisabledText))
+            .lineLimit(1)
+            .padding(.horizontal, XPValues.buttonPaddingH)
+            // 按下：字往右下位移 1pt（XP 的凹下感）
+            .offset(x: state == .pressed && enabled ? 1 : 0, y: state == .pressed && enabled ? 1 : 0)
+            .frame(minWidth: XPValues.buttonMinWidth, minHeight: XPValues.buttonHeight,
+                   maxHeight: XPValues.buttonHeight)
+            .background {
+                if !enabled {
+                    shape.fill(XPTheme.color(XPValues.buttonDisabledFill))
+                } else if state == .pressed {
+                    shape.fill(XPTheme.color(XPValues.buttonPressedFill))
+                } else {
+                    shape.fill(XPTheme.pushButton)
+                }
+            }
+            .overlay {
+                if let ring {
+                    RoundedRectangle(cornerRadius: XPValues.buttonCornerRadius - 1)
+                        .strokeBorder(XPTheme.gradient(ring), lineWidth: XPValues.buttonRingWidth)
+                        .padding(1)
+                }
+            }
+            .overlay(shape.strokeBorder(
+                XPTheme.color(enabled ? XPValues.buttonBorder : XPValues.buttonDisabledBorder), lineWidth: 1))
+            .xpInstant()
+    }
+}
+
+// MARK: - 頁籤
+
+/// XP 頁籤列：選中頁籤較高、底下不封邊，和下方面板相連；選中與 hover 的上緣有橘色亮線。
+/// 底下畫一條 1px 灰線當面板上緣，面板本身由呼叫端畫（左右下邊、`XPValues.tabPanelFill` 底）
+struct XPTabStrip: View {
+    let titles: [String]
+    let selected: Int
+    let hovered: Int?
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            Rectangle().fill(XPTheme.color(XPValues.tabBorder)).frame(height: 1)
+            HStack(alignment: .bottom, spacing: 0) {
+                ForEach(titles.indices, id: \.self) { tab($0) }
+            }
+            .padding(.leading, 2)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .xpInstant()
+    }
+
+    private func tab(_ i: Int) -> some View {
+        let isSelected = i == selected
+        let lit = isSelected || i == hovered
+        let radius = XPValues.tabCornerRadius
+        let shape = UnevenRoundedRectangle(topLeadingRadius: radius, topTrailingRadius: radius)
+        return Text(titles[i])
+            .font(XPFont.ui(XPValues.uiFontSize))
+            .foregroundStyle(XPTheme.color(XPValues.buttonText))
+            .lineLimit(1)
+            .padding(.horizontal, XPValues.tabPaddingH)
+            .frame(height: XPValues.tabHeight + (isSelected ? XPValues.tabSelectedRise : 0))
+            .background {
+                if isSelected {
+                    shape.fill(XPTheme.color(XPValues.tabPanelFill))
+                } else {
+                    shape.fill(XPTheme.tab)
+                }
+            }
+            .overlay(XPTabOutline(radius: radius).stroke(XPTheme.color(XPValues.tabBorder), lineWidth: 1))
+            .overlay(alignment: .top) {
+                if lit {
+                    VStack(spacing: 0) {
+                        Rectangle().fill(XPTheme.color(XPValues.tabTopLine)).frame(height: 1)
+                        Rectangle().fill(XPTheme.color(XPValues.tabTopGlow)).frame(height: 2)
+                    }
+                    .clipShape(shape)
+                }
+            }
+            // 未選中的坐在灰線上；選中的蓋住灰線，和面板接起來
+            .padding(.bottom, isSelected ? 0 : 1)
+    }
+}
+
+/// 頁籤外框：左、上（圓角）、右，底下開口
+private struct XPTabOutline: Shape {
+    let radius: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        let r = rect.insetBy(dx: 0.5, dy: 0.5)
+        var p = Path()
+        p.move(to: CGPoint(x: r.minX, y: rect.maxY))
+        p.addLine(to: CGPoint(x: r.minX, y: r.minY + radius))
+        p.addArc(center: CGPoint(x: r.minX + radius, y: r.minY + radius), radius: radius,
+                 startAngle: .degrees(180), endAngle: .degrees(270), clockwise: false)
+        p.addLine(to: CGPoint(x: r.maxX - radius, y: r.minY))
+        p.addArc(center: CGPoint(x: r.maxX - radius, y: r.minY + radius), radius: radius,
+                 startAngle: .degrees(270), endAngle: .degrees(0), clockwise: false)
+        p.addLine(to: CGPoint(x: r.maxX, y: rect.maxY))
+        return p
+    }
+}
+
+// MARK: - 文字框
+
+/// XP 文字框：白底、1px `#7F9DB9` 邊、直角，聚焦不畫 Mac 光暈
+struct XPTextFieldFrame: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .textFieldStyle(.plain)
+            .foregroundStyle(XPTheme.color(XPValues.textFieldText))
+            .focusEffectDisabled()
+            .padding(.horizontal, XPValues.textFieldPaddingH)
+            .padding(.vertical, XPValues.textFieldPaddingV)
+            .background(XPTheme.color(XPValues.textFieldFill))
+            .overlay(Rectangle().strokeBorder(XPTheme.color(XPValues.textFieldBorder), lineWidth: 1))
+    }
+}
+
+extension View {
+    func xpTextFieldFrame() -> some View { modifier(XPTextFieldFrame()) }
+}
+
+// MARK: - 提示框
+
+/// XP 黃色提示框：`#FFFFE1` 底、1px 黑邊、直角、黑字、淡陰影。
+/// 延遲 `XPValues.tooltipDelay` 後才出現，由呼叫端的懸停計時決定（不用系統 `.help`）
+struct XPTooltip: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(XPFont.ui(XPValues.uiFontSize))
+            .foregroundStyle(XPTheme.color(XPValues.tooltipText))
+            .lineLimit(1)
+            .padding(.vertical, XPValues.tooltipPaddingV)
+            .padding(.horizontal, XPValues.tooltipPaddingH)
+            .background(Rectangle().fill(XPTheme.color(XPValues.tooltipFill))
+                .shadow(color: XPTheme.color(XPValues.tooltipShadow), radius: 1, x: 2, y: 2))
+            .overlay(Rectangle().strokeBorder(XPTheme.color(XPValues.tooltipBorder), lineWidth: 1))
+    }
+}
+
+// MARK: - 斜切文字
+
+extension Text {
+    /// 仿射斜切成「斜體」：Tahoma / 蘋方沒有斜體字面，`.italic()` 不會傾斜（開始鈕的「開始」用）
+    func xpSkewed(degrees: Double = XPValues.startLabelSkewDegrees) -> some View {
+        modifier(XPSkew(degrees: degrees))
+    }
+}
+
+/// 以文字中線為軸水平斜切：上緣往右、下緣往左，版面位置不變
+private struct XPSkew: GeometryEffect {
+    let degrees: Double
+
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        let t = CGFloat(tan(degrees * .pi / 180))
+        return ProjectionTransform(CGAffineTransform(a: 1, b: 0, c: -t, d: 1, tx: t * size.height / 2, ty: 0))
+    }
+}

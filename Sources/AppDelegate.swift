@@ -153,6 +153,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
+        // 调试用：`--xp-gallery` 开一个窗口把 XP 共用元件的每个状态并排画出来，截图对照设计附录
+        if CommandLine.arguments.contains("--xp-gallery") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                XPGallery.show()
+            }
+        }
+
         // 调试用：`open Xtopbar.app --args --settings` 直接拉起设置窗口
         if CommandLine.arguments.contains("--settings") {
             // 延后一拍：applicationDidFinishLaunching 期间窗口还没法正确上屏

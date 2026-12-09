@@ -623,5 +623,19 @@ do {
     check(r.keys.sorted() == ["previewMode"], "seedSkipsStateKeys")
 }
 
+// hexParses
+do {
+    let c = XPValues.rgba("#3C81F3")
+    check(c != nil && abs(c!.r - 0x3C/255.0) < 1e-9 && abs(c!.b - 0xF3/255.0) < 1e-9 && c!.a == 1, "hexParses")
+    check(XPValues.rgba("3C81F3") == nil && XPValues.rgba("#XYZ123") == nil, "hexRejectsBad")
+}
+// chineseFontFallback
+do {
+    check(XPValues.chineseFontFamily(installed: ["PMingLiU", "PingFang TC"]) == "PMingLiU", "fontPrefersPMingLiU")
+    check(XPValues.chineseFontFamily(installed: ["新細明體"]) == "新細明體", "fontAcceptsChineseName")
+    check(XPValues.chineseFontFamily(installed: ["LiSong Pro", "PingFang TC"]) == "LiSong Pro", "fontFallsToLiSong")
+    check(XPValues.chineseFontFamily(installed: []) == "PingFang TC", "fontFallsToPingFang")
+}
+
 if failures > 0 { print("\(failures) FAILED"); exit(1) }
 print("ALL PASS")
