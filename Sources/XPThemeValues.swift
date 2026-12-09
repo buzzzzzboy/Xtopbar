@@ -244,6 +244,9 @@ enum XPValues {
     static let startResultIconSize: CGFloat = 16        // 附錄未給
     /// 開始選單搜尋框（XP 文字框）離左欄邊
     static let startSearchPaddingH: CGFloat = 6         // 附錄未給
+    static let startSearchBoxHeight: CGFloat = 17       // 附錄未給：XP 文字框的自然高（算選單高度用，畫面也釘這個高）
+    /// 已固定、最近使用都沒有時，「右鍵任意程式 →…」提示那一塊的高（兩列）
+    static let startEmptyListHeight: CGFloat = 68       // 附錄未給
     /// 拖曳中浮起的那一列：半透明
     static let startDragLiftedOpacity: Double = 0.85    // 附錄未給
     static let startDragSourceOpacity: Double = 0.3     // 附錄未給：原位留下的影子

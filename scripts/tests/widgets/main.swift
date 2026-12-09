@@ -706,20 +706,39 @@ do {
 }
 
 // XPStartMenuLayout：開始選單左欄的「最近使用」與拖進資料夾的判定
-check(XPStartMenuLayout.recentCapacity(listHeight: 300, pinnedCount: 3, rowHeight: 34, separatorHeight: 9) == 5,
-      "recentFitsBelowPinned")
-check(XPStartMenuLayout.recentCapacity(listHeight: 300, pinnedCount: 0, rowHeight: 34, separatorHeight: 9) == 8,
-      "recentNoPinnedNoSeparator")
-check(XPStartMenuLayout.recentCapacity(listHeight: 300, pinnedCount: 10, rowHeight: 34, separatorHeight: 9) == 0,
-      "recentNoneWhenPinnedOverflow")
+// 選單高度跟著內容長（FIX-1）：左欄 = 上下留白 6×2 + 已固定 ×34 +（兩者都有時）分隔 9 + 最近 ×34
+// + 分隔 9 + 搜尋框 22 + 分隔 9 + 所有程式 30；本體 = max(左欄, 右欄 229)；總高 = 橫幅＋橘線 62 + 本體 + 底列 36
+do {
+    let m = XPStartMenuLayout.Metrics(rowHeight: 34, separatorHeight: 9, columnPaddingV: 6, searchBoxHeight: 22,
+                                      allProgramsHeight: 30, emptyListHeight: 68, rightColumnHeight: 229,
+                                      headerHeight: 62, bottomHeight: 36)
+    func h(_ p: Int, _ avail: Int, cap: CGFloat = 2000, max: Int = 8) -> XPStartMenuLayout.MenuSize {
+        XPStartMenuLayout.menuSize(pinnedCount: p, recentAvailable: avail, maxRecent: max, metrics: m, cap: cap)
+    }
+    check(h(9, 8) == .init(height: 767, recentCount: 8), "menuGrowsWithPinnedAndRecent")
+    check(h(9, 12) == .init(height: 767, recentCount: 8), "menuRecentCappedAtMax")
+    check(h(0, 0) == .init(height: 327, recentCount: 0), "menuEmptyUsesRightColumnHeight")
+    check(h(0, 8) == .init(height: 452, recentCount: 8), "menuNoPinnedNoSeparator")
+    check(h(1, 8) == .init(height: 495, recentCount: 8), "menuPinnedAndRecentSeparator")
+    check(h(9, 8, cap: 600) == .init(height: 597, recentCount: 3), "menuTrimsRecentFromEndToFitCap")
+    check(h(20, 5, cap: 600) == .init(height: 600, recentCount: 1), "menuKeepsOneRecentWhenPinnedOverflow")
+    check(h(20, 0, cap: 600) == .init(height: 600, recentCount: 0), "menuNoRecentWhenNoneAvailable")
+    check(h(3, 8, cap: 400) == .init(height: 393, recentCount: 3) && h(3, 8, cap: 300) == .init(height: 300, recentCount: 1),
+          "menuCapTrimsToFitOrClampsAtOne")
+}
 check(XPStartMenuLayout.recentIDs(["a", "b", "a", "c", "x", "d"], pinned: ["b"], limit: 2,
                                   resolvable: { $0 != "x" }) == ["a", "c"], "recentSkipsPinnedDupesUnknown")
 check(XPStartMenuLayout.recentIDs(["a"], pinned: [], limit: 0, resolvable: { _ in true }).isEmpty, "recentZeroLimit")
+// 拖 App 經過資料夾列（I4）：中段 = 放進去；離被拖那列較遠的 1/4 = 換位置；靠近那側的 1/4 = 不動
 do {
     let row = CGRect(x: 0, y: 100, width: 190, height: 34)
-    check(XPStartMenuLayout.dropsIntoFolder(pointerY: 117, row: row), "dropIntoFolderMiddle")
-    check(!XPStartMenuLayout.dropsIntoFolder(pointerY: 102, row: row)
-          && !XPStartMenuLayout.dropsIntoFolder(pointerY: 132, row: row), "dropFolderEdgesReorder")
+    func a(_ y: CGFloat, down: Bool) -> XPStartMenuLayout.FolderDropAction {
+        XPStartMenuLayout.folderDropAction(pointerY: y, row: row, draggingDown: down)
+    }
+    check(a(117, down: true) == .drop && a(117, down: false) == .drop, "folderDropMiddle")
+    check(a(105, down: true) == .none && a(130, down: false) == .none, "folderDropNearQuarterDoesNothing")
+    check(a(130, down: true) == .reorder && a(105, down: false) == .reorder, "folderDropFarQuarterReorders")
+    check(a(100, down: true) == .none && a(133.9, down: true) == .reorder, "folderDropEdgesInclusive")
 }
 
 // XPMenuLayout：層疊選單分欄與飛出位置（座標系：原點左上、y 向下，與 tabFrames 同）

@@ -138,8 +138,23 @@ final class StartMenuController {
     }
     var frame: NSRect { panel.frame }
 
-    /// XP 雙欄開始選單（`XPStartMenuView`）的固定大小
+    /// XP 雙欄開始選單（`XPStartMenuView`）的寬（高度見 `xpSize`；480 只是建面板時的初值）
     static var size: CGSize { CGSize(width: StartLayout.s(380), height: StartLayout.s(480)) }
+
+    /// XP 開始選單的大小：寬固定，高跟著已固定 + 最近使用長，最高 `cap`（螢幕可用高 − 工作列高）
+    /// XP：選單高度跟著內容長，上限是可用高扣掉條，再扣 `DockGeometry.popupFrame` 跟可用區頂端留的 4pt
+    /// （不扣的話頂到上限時選單會被往下推 4pt、壓到條上）
+    static func xpCap(visible: CGRect, bar: CGRect) -> CGFloat {
+        visible.height - bar.height - 4
+    }
+
+    static func xpSize(catalog: AppCatalog, cap: CGFloat) -> CGSize {
+        let menu = XPStartMenuView.menuSize(library: .shared, prefs: .shared, catalog: catalog, cap: cap)
+        return CGSize(width: size.width, height: menu.height)
+    }
+
+    /// 高度上限：給畫面算「最近使用」列幾個
+    private let sizing = XPStartMenuSizing()
 
     init(catalog: AppCatalog) {
         self.catalog = catalog
@@ -172,7 +187,9 @@ final class StartMenuController {
             },
             onDismiss: { [weak self] in self?.close() },
             onFlyout: { [weak self] kind, anchor in self?.flyoutChanged(kind, anchor: anchor) },
-            context: context
+            context: context,
+            sizing: sizing,
+            onResize: { [weak self] height in self?.resize(height: height) }
         )
         let host = FirstMouseHostingView(rootView: view)
         // XP：大小由 show / 重算高度時 setFrame 定，hosting view 不回寫視窗最小 / 最大尺寸（見 XPTooltipCenter）
@@ -274,15 +291,16 @@ final class StartMenuController {
         // 刚收起又马上打开：交还键盘的那段时间还没过，先结束它，不然面板拿不到 key
         FloatingPanel.handingKeyBack = false
 
-        let size = StartMenuController.size
         let screen = NSScreen.screens.first { $0.frame.intersects(barFrame) }
             ?? NSScreen.main ?? NSScreen.screens[0]
+        let cap = Self.xpCap(visible: screen.visibleFrame, bar: barFrame)
+        sizing.cap = cap
+        let size = StartMenuController.xpSize(catalog: catalog, cap: cap)
         // XP：選單直接貼在開始鈕上（不留縫），左緣跟開始鈕對齊（開始鈕貼齊螢幕左緣）
         var target = DockGeometry.popupFrame(size: size, anchorX: anchorInScreen.minX,
                                              alignLeft: true, barFrame: barFrame,
                                              visible: screen.visibleFrame, gap: 0)
         target.origin.x = max(screen.frame.minX, min(anchorInScreen.minX, screen.frame.maxX - size.width))
-        hosting?.frame = NSRect(origin: .zero, size: size)
 
         let upward = DockGeometry.opensUpward(barFrame: barFrame, visible: screen.visibleFrame)
         opensUpward = upward
@@ -292,7 +310,8 @@ final class StartMenuController {
         panel.alphaValue = 1
         panel.setFrame(target, display: false)
         guard let host = hosting else { return }
-        host.setFrameOrigin(.zero)
+        // 面板先換好大小再擺內容：高度每次開都可能不同，先設 host 會被自動縮放再加一次差值
+        host.frame = NSRect(origin: .zero, size: size)
         host.alphaValue = 1
         // 收起动画播到一半又打开：从当前位置接着往回升，不先跳到底
         let midway = host.layer?.animation(forKey: Self.slideKey) != nil ? host.layer?.presentation() : nil
@@ -321,6 +340,16 @@ final class StartMenuController {
         }
         installMonitors()
         TTLog("startMenu show frame=\(target) upward=\(upward) apps=\(AppLibrary.shared.apps.count)")
+    }
+
+    /// 开着时内容变了（新增资料夹、拖进资料夹、取消固定…）：照新高度重摆，下缘贴着条往上长
+    private func resize(height: CGFloat) {
+        guard isVisible, abs(panel.frame.height - height) > 0.5 else { return }
+        var frame = panel.frame
+        if !opensUpward { frame.origin.y = frame.maxY - height }
+        frame.size.height = height
+        panel.setFrame(frame, display: true)
+        TTLog("startMenu resize height=\(Int(height))")
     }
 
     /// - Parameter animated: 调度中心 / 设置变更这类"整个场景要换"的场合传 false，直接消失
@@ -409,11 +438,9 @@ final class StartMenuController {
         layer.add(group, forKey: slideKey)
     }
 
-    /// 开关动画的滑动距离。不跟「進出場動畫」开关走（那个管的是条本身进出场），
-    /// 系统开了「减少动态效果」就只淡入淡出、不滑动。
-    private var slideDistance: CGFloat? {
-        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : StartLayout.s(90)
-    }
+    /// 开关动画的滑动距离。nil = 不播动画，直接出现 / 消失。
+    /// XP 版：开始选单一律不滑、不淡（规格：除右键 / 层叠选单淡入 0.15s 外不加动画）
+    private var slideDistance: CGFloat? { nil }
 
     private func openWeb() {
         guard let url = model.webURL else { return }

@@ -46,6 +46,10 @@ struct XPStartMenuView: View {
     var onFlyout: (XPFlyoutKind?, CGRect) -> Void = { _, _ in }
     /// 右鍵：控制器拿面板上的點來問這裡該開哪些 XP 選單項（見 `XPStartMenuContext`）
     var context: XPStartMenuContext? = nil
+    /// 高度上限（控制器每次開選單填）：選單跟著已固定 + 最近使用長高，超過就少列最近使用
+    @ObservedObject var sizing = XPStartMenuSizing()
+    /// 內容變了、算出來的高度跟視窗不一樣（開著時新增資料夾、拖進資料夾…）：控制器照新高度 setFrame
+    var onResize: (CGFloat) -> Void = { _ in }
 
     /// 座標系：整個選單（= 視窗座標，原點左上）
     static let space = "xpStartMenu"
@@ -97,13 +101,14 @@ struct XPStartMenuView: View {
 
     var body: some View {
         let radius = XPValues.startBannerCornerRadius
+        let size = Self.menuSize(library: library, prefs: prefs, catalog: catalog, cap: sizing.cap)
         VStack(spacing: 0) {
             XPStartBanner(name: Self.userName)
             Rectangle().fill(XPTheme.startOrangeLine)
                 .frame(height: XPValues.startOrangeLineHeight)
                 .background(XPTheme.color(XPValues.startBannerStops.last?.0 ?? XPValues.startMenuBorder))
             HStack(spacing: 0) {
-                leftColumn.frame(width: XPValues.startLeftWidth)
+                leftColumn(recentCount: size.recentCount).frame(width: XPValues.startLeftWidth)
                 rightColumn
             }
             .frame(maxHeight: .infinity)
@@ -113,7 +118,7 @@ struct XPStartMenuView: View {
             .padding(.horizontal, XPValues.startMenuBorderWidth)
             bottomBar
         }
-        .frame(width: StartMenuController.size.width, height: StartMenuController.size.height)
+        .frame(width: StartMenuController.size.width, height: size.height)
         .background(XPTheme.color(XPValues.startMenuBorder))
         .clipShape(UnevenRoundedRectangle(topLeadingRadius: radius, topTrailingRadius: radius))
         .overlay(alignment: .topLeading) { liftedRow }
@@ -142,14 +147,39 @@ struct XPStartMenuView: View {
         }
         .onChange(of: model.searching) { _, on in if on { closeFlyout() } }
         .onChange(of: renameFocused) { _, focused in if !focused, renaming != nil { endRename() } }
+        .onChange(of: size.height) { _, height in onResize(height) }
+    }
+
+    // MARK: - 高度（FIX-1：跟著內容長，同 XP）
+
+    /// 算高度用的固定尺寸，全部取自 `XPValues`（右欄 = 5 列 + 分隔 + 3 列，見 `rightColumn`）
+    static let metrics = XPStartMenuLayout.Metrics(
+        rowHeight: XPValues.startLeftItemHeight,
+        separatorHeight: XPStartSeparator.height,
+        columnPaddingV: XPValues.startColumnPaddingV,
+        searchBoxHeight: XPValues.startSearchBoxHeight,
+        allProgramsHeight: XPValues.allProgramsHeight,
+        emptyListHeight: XPValues.startEmptyListHeight,
+        rightColumnHeight: XPValues.startColumnPaddingV * 2 + XPValues.startRightItemHeight * 8
+            + XPStartSeparator.height,
+        headerHeight: XPValues.startBannerHeight + XPValues.startOrangeLineHeight,
+        bottomHeight: XPValues.startBottomHeight)
+
+    /// 選單高度與「最近使用」列幾個（控制器開選單前、畫面每次重畫都用這一份算）
+    static func menuSize(library: AppLibrary, prefs: Preferences, catalog: AppCatalog,
+                         cap: CGFloat) -> XPStartMenuLayout.MenuSize {
+        let pinned = pinnedCells(library: library, prefs: prefs, catalog: catalog).count
+        let recent = recentApps(limit: XPValues.startRecentMax, library: library, prefs: prefs).count
+        return XPStartMenuLayout.menuSize(pinnedCount: pinned, recentAvailable: recent,
+                                          maxRecent: XPValues.startRecentMax, metrics: metrics, cap: cap)
     }
 
     // MARK: - 左欄
 
-    private var leftColumn: some View {
+    private func leftColumn(recentCount: Int) -> some View {
         VStack(spacing: 0) {
             Group {
-                if model.searching { searchList } else { programList }
+                if model.searching { searchList } else { programList(recentCount: recentCount) }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             XPStartSeparator(color: XPTheme.color(XPValues.startLeftSeparator))
@@ -164,14 +194,12 @@ struct XPStartMenuView: View {
         .background(XPTheme.color(XPValues.startLeftFill))
     }
 
-    /// 已固定（App 與資料夾混排，`catalog.startGridKeys()` 的順序）→ 分隔線 → 最近使用（放得下幾個列幾個）
-    private var programList: some View {
-        GeometryReader { geo in
+    /// 已固定（App 與資料夾混排，`catalog.startGridKeys()` 的順序）→ 分隔線 → 最近使用（`recentCount` 個，
+    /// 選單高度已照它算好；已固定多到選單頂到上限時清單自己捲）
+    private func programList(recentCount: Int) -> some View {
+        Group {
             let cells = pinnedCells
-            let capacity = XPStartMenuLayout.recentCapacity(
-                listHeight: geo.size.height, pinnedCount: cells.count,
-                rowHeight: XPValues.startLeftItemHeight, separatorHeight: XPStartSeparator.height)
-            let recent = recentApps(limit: min(XPValues.startRecentMax, capacity))
+            let recent = recentApps(limit: recentCount)
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(spacing: 0) {
                     ForEach(Array(cells.enumerated()), id: \.element.id) { index, cell in
@@ -297,10 +325,19 @@ struct XPStartMenuView: View {
                     dropFolder = nil
                     return
                 }
-                if case .app = cell, case .folder(let folder) = cells[target],
-                   XPStartMenuLayout.dropsIntoFolder(pointerY: y, row: row) {
-                    dropFolder = folder.id
-                    return
+                if case .app = cell, case .folder(let folder) = cells[target] {
+                    // 中段放進資料夾；剛進來那側的 1/4 不動，到了另一側的 1/4 才換位置
+                    let from = cells.firstIndex { $0.id == cell.id } ?? target
+                    switch XPStartMenuLayout.folderDropAction(pointerY: y, row: row, draggingDown: from < target) {
+                    case .drop:
+                        dropFolder = folder.id
+                        return
+                    case .none:
+                        dropFolder = nil
+                        return
+                    case .reorder:
+                        break
+                    }
                 }
                 dropFolder = nil
                 catalog.moveStartGridItem(cell.id, to: cells[target].id)
@@ -342,6 +379,7 @@ struct XPStartMenuView: View {
             .font(XPFont.ui(XPValues.uiFontSize))
             .focused($searchFocused)
             .xpTextFieldFrame()
+            .frame(height: XPValues.startSearchBoxHeight)
             .padding(.horizontal, XPValues.startSearchPaddingH)
             .xpStartFrame("search")
     }
@@ -645,8 +683,11 @@ struct XPStartMenuView: View {
     // MARK: - 資料
 
     /// 已固定清單：App 和資料夾按統一順序混排（解析不到的 App 跳過），同主版 `pinnedCells`
-    private var pinnedCells: [XPStartCell] {
-        let apps = Dictionary(resolved(prefs.startPins).map { ($0.bundleID, $0) }, uniquingKeysWith: { a, _ in a })
+    private var pinnedCells: [XPStartCell] { Self.pinnedCells(library: library, prefs: prefs, catalog: catalog) }
+
+    private static func pinnedCells(library: AppLibrary, prefs: Preferences, catalog: AppCatalog) -> [XPStartCell] {
+        let apps = Dictionary(resolved(prefs.startPins, library: library).map { ($0.bundleID, $0) },
+                              uniquingKeysWith: { a, _ in a })
         let folders = Dictionary(prefs.startFolders.map { (AppCatalog.startFolderKey($0.id), $0) },
                                  uniquingKeysWith: { a, _ in a })
         return catalog.startGridKeys().compactMap { key in
@@ -655,7 +696,9 @@ struct XPStartMenuView: View {
     }
 
     /// 最近使用（`prefs.recentApps`），已固定的不重複列
-    private func recentApps(limit: Int) -> [LibraryApp] {
+    private func recentApps(limit: Int) -> [LibraryApp] { Self.recentApps(limit: limit, library: library, prefs: prefs) }
+
+    private static func recentApps(limit: Int, library: AppLibrary, prefs: Preferences) -> [LibraryApp] {
         let pinned = Set(prefs.startPins.map(\.bundleID))
         return XPStartMenuLayout.recentIDs(prefs.recentApps, pinned: pinned, limit: limit,
                                            resolvable: { library.app(bundleID: $0) != nil })
@@ -663,7 +706,7 @@ struct XPStartMenuView: View {
     }
 
     /// 固定項 → App。App 被刪掉的不顯示，但仍留在偏好裡（同主版 `resolved`）
-    private func resolved(_ pins: [PinnedApp]) -> [LibraryApp] {
+    private static func resolved(_ pins: [PinnedApp], library: AppLibrary) -> [LibraryApp] {
         pins.compactMap { pin -> LibraryApp? in
             if let app = library.app(bundleID: pin.bundleID) { return app }
             if FileManager.default.fileExists(atPath: pin.path) {
@@ -822,4 +865,10 @@ enum XPStartCell: Identifiable {
         if case .folder(let folder) = self { return .folder(folder.id) }
         return nil
     }
+}
+
+/// 開始選單的高度上限（螢幕可用高 − 工作列高）：控制器每次開選單時填，畫面照它算高度與最近使用幾個
+@MainActor
+final class XPStartMenuSizing: ObservableObject {
+    @Published var cap: CGFloat = 10_000
 }

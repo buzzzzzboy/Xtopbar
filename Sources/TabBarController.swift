@@ -749,7 +749,9 @@ final class TabBarController: TabBarHost {
                                             visible: screen.visibleFrame,
                                             zoneWidth: CGFloat(prefs.hotZoneWidth),
                                             barWidth: bar.width)
-            let menu = DockGeometry.popupFrame(size: StartMenuController.size, anchorX: bar.minX + 12,
+            let menu = DockGeometry.popupFrame(size: StartMenuController.xpSize(
+                                                   catalog: catalog, cap: StartMenuController.xpCap(visible: screen.visibleFrame, bar: bar)),
+                                               anchorX: bar.minX + 12,
                                                alignLeft: true, barFrame: bar,
                                                visible: screen.visibleFrame, gap: 8)
             TTLog("  [\(edge.rawValue)] XP 條=\(bar)（期望與可用區 \(screen.visibleFrame) 同寬、y=\(screen.visibleFrame.minY)、高 \(barHeight)） 喚出區=\(zone) 開始選單=\(menu) "
