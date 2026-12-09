@@ -558,15 +558,7 @@ final class TabBarController: TabBarHost {
             .sink { [weak self] _ in self?.hidePreview() }
             .store(in: &cancellables)
 
-        // 不透明度变小：立刻把待机中的面板压暗
-        prefs.$idleOpacity
-            .dropFirst()
-            .receive(on: RunLoop.main)
-            .sink { [weak self] value in
-                guard let self, self.isRevealed, !self.isHoveringBar else { return }
-                self.panel.alphaValue = CGFloat(value)
-            }
-            .store(in: &cancellables)
+        // XP 版：條一律不透明（`XPValues.barAlpha`），不聽「待機不透明度」
     }
 
     // MARK: - Show / Hide
@@ -843,8 +835,8 @@ final class TabBarController: TabBarHost {
         lastInteraction = Date()
         relayout()
 
-        let idle = CGFloat(prefs.idleOpacity)
-        guard animated, prefs.animationsEnabled else {
+        let idle = XPValues.barAlpha
+        guard animated, prefs.animationsEnabled, XPValues.barAnimates else {
             panel.setFrame(panel.frame, display: true)
             panel.alphaValue = idle
             if hasBarItems { panel.orderFrontRegardless() }
@@ -899,7 +891,7 @@ final class TabBarController: TabBarHost {
         isHoveringBar = false
         catalog.pointerOverBar = false
 
-        guard animated, prefs.animationsEnabled else {
+        guard animated, prefs.animationsEnabled, XPValues.barAnimates else {
             panel.orderOut(nil)
             panel.alphaValue = 1
             folder.conceal(dy: 0, duration: nil)
@@ -1199,9 +1191,8 @@ final class TabBarController: TabBarHost {
 
         guard isRevealed else { return }
 
-        // 悬停时更实一点，便于阅读
-        let target: CGFloat = (inPanel || inFolder || startMenu.isVisible || folder.isOpen || folderWidget.isOpen)
-            ? 1.0 : CGFloat(prefs.idleOpacity)
+        // XP 版：條一律不透明，指標離開也不淡（主版是悬停时更实一点）
+        let target = XPValues.barAlpha
         if abs(panel.alphaValue - target) > 0.02 {
             animateAlpha(to: target, duration: 0.12)
         }

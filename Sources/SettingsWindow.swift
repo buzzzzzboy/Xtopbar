@@ -271,19 +271,7 @@ struct SettingsView: View {
                 .foregroundStyle(.secondary)
         }
 
-        Section("其他") {
-            HStack {
-                Text("待機不透明度")
-                Slider(value: $prefs.idleOpacity, in: 0.4...1.0)
-                Text(String(format: "%.0f%%", prefs.idleOpacity * 100))
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-                    .frame(width: 44, alignment: .trailing)
-            }
-
-            Toggle("進出場動畫", isOn: $prefs.animationsEnabled)
-                .toggleStyle(.switch)
-        }
+        // XP 版：條一律不透明、進出場不加動畫，不顯示「待機不透明度」「進出場動畫」（整段「其他」）
     }
 
     /// Dock 与开始菜单：点击行为、开始菜单、固定 / 隐藏的 App

@@ -55,7 +55,8 @@ class FloatingPanel: NSPanel {
         allowsToolTipsWhenApplicationIsInactive = true
         isMovable = false
         isMovableByWindowBackground = false
-        animationBehavior = .utilityWindow
+        // XP：浮窗出現 / 消失一律不帶系統的淡入淡出（規格：除右鍵 / 層疊選單淡入 0.15s 外不加動畫）
+        animationBehavior = .none
         isReleasedWhenClosed = false
     }
 
