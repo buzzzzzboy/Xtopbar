@@ -79,6 +79,8 @@ class FloatingPanel: NSPanel {
     /// 关键：SwiftUI 在"非激活悬浮窗"里的 tap 手势命中不稳定，
     /// 这里在窗口层直接做命中测试，点击一定落到对应标签。
     override func sendEvent(_ event: NSEvent) {
+        // XP：任何浮窗上的按下 / 右鍵都先收掉黃色提示框（含還在計時的）
+        if event.type == .leftMouseDown || event.type == .rightMouseDown { XPTooltipCenter.shared.dismissAll() }
         switch event.type {
         case .leftMouseDown:
             // 两段式优先：预览面板要"按下缩一下 → 抬起才切窗口"，

@@ -110,6 +110,7 @@ final class XPFlyoutMenu {
     // MARK: - 建一層
 
     private func present(_ kind: XPFlyoutKind, anchor: CGRect) {
+        XPTooltipCenter.shared.dismissAll()
         let depth = levels.count
         let items = self.items(for: kind)
         let area = availableArea(around: anchor)
@@ -140,6 +141,8 @@ final class XPFlyoutMenu {
                            width: size.width + shadow, height: size.height + shadow)
         panel.setFrame(frame, display: false)
         let host = FirstMouseHostingView(rootView: XPFlyoutView(model: model, size: size))
+        // 大小已算好，hosting view 不回寫視窗最小 / 最大尺寸（見 XPTooltipCenter）
+        host.sizingOptions = []
         host.frame = NSRect(origin: .zero, size: frame.size)
         host.autoresizingMask = [.width, .height]
         panel.contentView = host

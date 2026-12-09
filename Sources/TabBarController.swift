@@ -220,6 +220,8 @@ final class TabBarController: TabBarHost {
             }
         )
         let host = FirstMouseHostingView(rootView: view)
+        // XP：視窗大小一律由 relayout 的 setFrame 定，hosting view 不回寫視窗最小 / 最大尺寸（見 XPTooltipCenter）
+        host.sizingOptions = []
         host.frame = NSRect(origin: .zero, size: frame.size)
         host.autoresizingMask = [.width, .height]
         panel.contentView = host

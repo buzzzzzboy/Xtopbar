@@ -175,6 +175,8 @@ final class StartMenuController {
             context: context
         )
         let host = FirstMouseHostingView(rootView: view)
+        // XP：大小由 show / 重算高度時 setFrame 定，hosting view 不回寫視窗最小 / 最大尺寸（見 XPTooltipCenter）
+        host.sizingOptions = []
         host.frame = NSRect(origin: .zero, size: size)
         host.autoresizingMask = [.width, .height]
         clip.frame = NSRect(origin: .zero, size: size)

@@ -414,6 +414,7 @@ final class TaskbarMenuController {
 
     /// XP：不滑动，只淡入 0.15s（同层叠选单）
     private func present(_ panel: FloatingPanel, at frame: NSRect) {
+        XPTooltipCenter.shared.dismissAll()
         panel.setFrame(frame, display: true)
         panel.xpFadeIn(regardless: true)
     }

@@ -129,10 +129,8 @@ struct XPTaskbarView: View {
                 XPQuickLaunchCell(state: pressState(entry.id)) {
                     Image(nsImage: entry.icon).resizable().interpolation(.high)
                 }
-                .onHover { inside in
-                    trackHover(entry.id, inside)
-                    if inside { catalog.onTabHover?(entry) } else { catalog.onTabHoverEnd?() }
-                }
+                // 快速啟動項 pid = 0、沒有預覽：不通知按鈕區的 hover（免得改掉 hoveredEntry / hoverEndTime）
+                .onHover { trackHover(entry.id, $0) }
                 .xpTooltip(entry.name, id: entry.id, enabled: tooltipsEnabled)
                 .background(reportFrame(entry.id))
                 .offset(x: catalog.dragOffset(for: entry.id))

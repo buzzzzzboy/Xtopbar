@@ -592,6 +592,8 @@ struct XPTooltip: View {
             .font(XPFont.ui(XPValues.uiFontSize))
             .foregroundStyle(XPTheme.color(XPValues.tooltipText))
             .lineLimit(1)
+            // 照理想寬度畫、不截短（浮窗寬度由 XPTooltipCenter 照同一份內容量出來）
+            .fixedSize()
             .padding(.vertical, XPValues.tooltipPaddingV)
             .padding(.horizontal, XPValues.tooltipPaddingH)
             .background(Rectangle().fill(XPTheme.color(XPValues.tooltipFill))
@@ -624,14 +626,21 @@ private struct XPSkew: GeometryEffect {
 /// 懸停提示的浮窗：全 App 同時只有一個。指標停在某個東西上 `tooltipDelay` 秒才出現，
 /// 離開、按下或被別的浮窗（預覽、選單）取代時收掉。條只有 30pt 高，提示框得畫在條外的獨立視窗裡。
 /// 位置：指標在條（矮的浮窗）上 → 條上緣上方、水平從指標起；其他浮窗 → 指標下方（同 XP）
+///
+/// 視窗大小只由 `show` 量好後 setFrame 決定：hosting view 只建一個、只換 rootView，
+/// 而且 `sizingOptions = []`。預設的 sizingOptions 會讓 hosting view 依內容回寫視窗的
+/// 最小 / 最大內容尺寸與 intrinsic 約束；某些字串（「Finder」「Google Chrome」）量出來帶小數，
+/// 每一輪約束更新視窗被縮 1pt、`Text` 再截短、再縮……AppKit 的「Update Constraints in Window」
+/// 次數超過視窗裡的 view 數就丟例外，整個 App 當掉（懸停快速啟動第 1、2 格必當）。
 @MainActor
 final class XPTooltipCenter {
     static let shared = XPTooltipCenter()
 
     private var panel: NSPanel?
+    private var host: NSHostingView<AnyView>?
     private var pending: DispatchWorkItem?
     private var owner: String?
-    /// 顯示期間盯著指標：條被收起 / 指標離開時 onHover 不一定收得到 false
+    /// 顯示期間盯著指標：條被收起 / 指標離開 / 有選單蓋上來時 onHover 不一定收得到 false
     private var watch: Timer?
 
     /// 指標進來：重新計時（換了一個東西就先收掉舊的）
@@ -652,6 +661,7 @@ final class XPTooltipCenter {
         dismissAll()
     }
 
+    /// 全收（含還在計時的）：按下、右鍵、開選單時由浮窗層呼叫
     func dismissAll() {
         pending?.cancel()
         pending = nil
@@ -659,10 +669,17 @@ final class XPTooltipCenter {
         hidePanel()
     }
 
+    /// 右鍵 / 層疊選單（`.popUpMenu` 以上的浮窗）開著：提示框不出、已出的收掉
+    private func menuIsOpen() -> Bool {
+        NSApp.windows.contains {
+            $0 !== panel && $0.isVisible && $0.level.rawValue >= NSWindow.Level.popUpMenu.rawValue
+        }
+    }
+
     private func show(_ text: String) {
         pending = nil
         let mouse = NSEvent.mouseLocation
-        guard let anchor = NSApp.windows.first(where: {
+        guard !menuIsOpen(), let anchor = NSApp.windows.first(where: {
             $0 is FloatingPanel && $0.isVisible && $0.frame.contains(mouse)
         }) else {
             owner = nil
@@ -671,12 +688,13 @@ final class XPTooltipCenter {
         let panel = self.panel ?? makePanel()
         self.panel = panel
         // 右下多留 3pt 給 XPTooltip 自己畫的陰影
-        let host = NSHostingView(rootView: XPTooltip(text: text).padding(.trailing, 3).padding(.bottom, 3))
-        let size = host.fittingSize
-        host.frame = NSRect(origin: .zero, size: size)
-        panel.contentView = host
+        let view = AnyView(XPTooltip(text: text).padding(.trailing, 3).padding(.bottom, 3))
+        let size = Self.measure(view)
+        host?.rootView = view
+        host?.frame = NSRect(origin: .zero, size: size)
 
-        let screen = (anchor.screen ?? NSScreen.main)?.frame ?? anchor.frame
+        // 夾在可用區裡（不蓋選單列；Dock 常駐時不鑽到 Dock 底下）
+        let screen = (anchor.screen ?? NSScreen.main)?.visibleFrame ?? anchor.frame
         let gap = XPValues.tooltipGap
         var origin = anchor.frame.height <= 60
             ? NSPoint(x: mouse.x, y: anchor.frame.maxY + gap)
@@ -689,12 +707,21 @@ final class XPTooltipCenter {
         watch?.invalidate()
         watch = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self, weak anchor] _ in
             MainActor.assumeIsolated {
-                guard let anchor, anchor.isVisible, anchor.frame.contains(NSEvent.mouseLocation) else {
-                    self?.dismissAll()
+                guard let self else { return }
+                guard let anchor, anchor.isVisible, anchor.frame.contains(NSEvent.mouseLocation),
+                      !self.menuIsOpen() else {
+                    self.dismissAll()
                     return
                 }
             }
         }
+    }
+
+    /// 照內容的理想大小量（`XPTooltip` 的字 `fixedSize`，不會被截短），往上取整再多留 1pt
+    private static func measure(_ view: AnyView) -> CGSize {
+        let fit = NSHostingController(rootView: view)
+            .sizeThatFits(in: CGSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude))
+        return CGSize(width: ceil(fit.width) + 1, height: ceil(fit.height))
     }
 
     private func hidePanel() {
@@ -704,7 +731,8 @@ final class XPTooltipCenter {
     }
 
     private func makePanel() -> NSPanel {
-        let p = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
+        let rect = NSRect(x: 0, y: 0, width: 40, height: 20)
+        let p = NSPanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel],
                         backing: .buffered, defer: true)
         p.isOpaque = false
         p.backgroundColor = .clear
@@ -714,6 +742,11 @@ final class XPTooltipCenter {
         // 蓋過條、預覽（.statusBar）
         p.level = .popUpMenu
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        let host = NSHostingView(rootView: AnyView(EmptyView()))
+        host.sizingOptions = []
+        host.frame = rect
+        p.contentView = host
+        self.host = host
         return p
     }
 }

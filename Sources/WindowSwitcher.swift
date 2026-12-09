@@ -516,6 +516,7 @@ final class WindowSwitcherController {
             }
         )
         let host = FirstMouseHostingView(rootView: view)
+        host.sizingOptions = []   // XP：大小由控制器 setFrame 定（見 XPTooltipCenter）
         host.frame = NSRect(origin: .zero, size: panel.frame.size)
         host.autoresizingMask = [.width, .height]
         panel.contentView = host
