@@ -637,5 +637,36 @@ do {
     check(XPValues.chineseFontFamily(installed: []) == "PingFang TC", "fontFallsToPingFang")
 }
 
+// XPTaskbarFit
+
+func s(_ n: Int, always: Bool = false, never: Bool = false) -> XPTaskbarFit.Slot {
+    XPTaskbarFit.Slot(windows: n, alwaysMerge: always, neverMerge: never)
+}
+check(XPTaskbarFit.fit([s(1), s(1), s(1)], mode: .shrinkThenGroup, available: 1000)
+      == .init(merged: [], buttonWidth: 160), "fitsAtMaxWidth")
+check(XPTaskbarFit.fit([s(1), s(1), s(1), s(1), s(1)], mode: .shrinkThenGroup, available: 500)
+      == .init(merged: [], buttonWidth: 97), "shrinksBeforeGrouping")
+check(XPTaskbarFit.fit([s(1), s(4), s(2)], mode: .shrinkThenGroup, available: 300)
+      == .init(merged: [1], buttonWidth: 72), "groupsMostWindowsWhenBelowMin")
+check(XPTaskbarFit.fit([s(3), s(3)], mode: .shrinkThenGroup, available: 150)
+      == .init(merged: [0, 1], buttonWidth: 73), "tieMergesRightmostFirst")
+check(XPTaskbarFit.fit([s(5, never: true), s(2)], mode: .shrinkThenGroup, available: 200)
+      == .init(merged: [1], buttonWidth: 60), "neverMergeRespected")
+check(XPTaskbarFit.fit([s(4, always: true), s(1)], mode: .shrinkThenGroup, available: 400)
+      == .init(merged: [], buttonWidth: 160), "alwaysMergeCountsAsOne")
+check(XPTaskbarFit.fit([s(1), s(4), s(2)], mode: .shrinkOnly, available: 300)
+      == .init(merged: [], buttonWidth: 60), "shrinkOnlyNeverGroups")
+check(XPTaskbarFit.fit([s(1), s(4), s(2)], mode: .byApp, available: 300)
+      == .init(merged: [], buttonWidth: 98), "byAppOneButtonEach")
+check(XPTaskbarFit.fit([], mode: .shrinkThenGroup, available: 300).buttonWidth == 160, "emptyIsMax")
+check(XPTaskbarFit.fit([s(0)], mode: .shrinkThenGroup, available: 100).buttonWidth == 100, "windowlessIsOneButton")
+// fitIsStableAtBoundary：同一輸入重複算結果相同；多一扇視窗最多多合併一格
+do {
+    let a = XPTaskbarFit.fit([s(2), s(3), s(1)], mode: .shrinkThenGroup, available: 380)
+    let b = XPTaskbarFit.fit([s(2), s(3), s(1)], mode: .shrinkThenGroup, available: 380)
+    let c = XPTaskbarFit.fit([s(2), s(4), s(1)], mode: .shrinkThenGroup, available: 380)
+    check(a == b && c.merged.count - a.merged.count <= 1, "fitIsStableAtBoundary")
+}
+
 if failures > 0 { print("\(failures) FAILED"); exit(1) }
 print("ALL PASS")
