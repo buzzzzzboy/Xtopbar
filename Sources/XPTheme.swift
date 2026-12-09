@@ -32,6 +32,7 @@ enum XPTheme {
     static let taskbar = gradient(XPValues.taskbarStops)
     static let tray = gradient(XPValues.trayStops)
     static let startButton = gradient(XPValues.startButtonStops)
+    static let startButtonPressed = gradient(XPValues.startButtonPressedStops)
     static let taskButtonAttention = gradient(XPValues.taskButtonAttentionStops)
     static let startBanner = gradient(XPValues.startBannerStops)
     static let startBottom = gradient(XPValues.startBottomStops)

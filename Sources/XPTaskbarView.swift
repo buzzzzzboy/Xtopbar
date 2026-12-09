@@ -301,7 +301,7 @@ enum XPBarMenu {
 
 /// 綠色開始鈕：左邊直角貼齊螢幕、右側圓角、右緣深綠陰影；「開始」白色粗字斜切、1px 右下陰影。
 /// `~/Library/Application Support/Xtopbar XP/start-logo.png` 有檔案才在字前面畫 logo（不進 repo）。
-/// hover 整顆提亮、按下（含開始選單開著）變暗
+/// hover 整顆提亮；按下（含開始選單開著）換深綠漸層 + 上左內陰影、字往右下挪 1pt（凹下）
 struct XPStartButton: View {
     let state: XPPressState
     let width: CGFloat
@@ -317,6 +317,8 @@ struct XPStartButton: View {
         let radius = TTLayout.s(XPValues.startButtonCornerRadius)
         let shape = UnevenRoundedRectangle(bottomTrailingRadius: radius, topTrailingRadius: radius)
         let shadow = XPValues.startButtonShadowOffset
+        let pressed = state == .pressed
+        let sink = pressed ? XPValues.startLabelPressedOffset : 0
         HStack(spacing: TTLayout.s(XPValues.startLogoSpacing)) {
             if let logo = Self.logo {
                 Image(nsImage: logo).resizable().interpolation(.high)
@@ -331,11 +333,23 @@ struct XPStartButton: View {
         .padding(.leading, Self.logo == nil ? 0 : TTLayout.s(XPValues.startLogoLeading))
         // 沒 logo 時字放在直的那段中間（右邊圓角那截不算）
         .padding(.trailing, Self.logo == nil ? radius / 2 : 0)
+        .offset(x: sink, y: sink)
         .frame(width: width, height: TTLayout.barHeight, alignment: Self.logo == nil ? .center : .leading)
-        .background(shape.fill(XPTheme.startButton)
+        .background {
+            Group {
+                if pressed {
+                    shape.fill(XPTheme.startButtonPressed.shadow(.inner(
+                        color: XPTheme.color(XPValues.startButtonPressedInset),
+                        radius: XPValues.startButtonPressedInsetRadius, x: 1, y: 1)))
+                } else {
+                    shape.fill(XPTheme.startButton)
+                }
+            }
             .shadow(color: XPTheme.color(XPValues.startButtonShadow),
-                    radius: XPValues.startButtonShadowRadius, x: shadow, y: 0))
-        .modifier(XPBrightness(state: state))
+                    radius: XPValues.startButtonShadowRadius, x: shadow, y: 0)
+        }
+        // 按下的樣子已經畫在漸層 / 內陰影裡，不再整顆乘暗
+        .modifier(XPBrightness(state: pressed ? .normal : state))
         .contentShape(Rectangle())
     }
 }

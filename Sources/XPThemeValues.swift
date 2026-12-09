@@ -104,6 +104,13 @@ enum XPValues {
     static let startButtonStops: Stops = [              // ≈ 待截圖校正（附錄只給色序，位置自訂）
         ("#79C17A", 0.00), ("#4BA84B", 0.12), ("#3C9A3C", 0.50), ("#2F8A2F", 0.85), ("#276E27", 1.00),
     ]
+    /// 按下 / 開始選單開著：整組往深綠推 + 上左內陰影（凹下），「開始」往右下挪 1pt
+    static let startButtonPressedStops: Stops = [       // ≈ 待截圖校正（附錄只寫「按下：變暗、凹下」）
+        ("#3B8A3B", 0.00), ("#2F7D2F", 0.12), ("#286F28", 0.50), ("#215F21", 0.85), ("#1B4F1B", 1.00),
+    ]
+    static let startButtonPressedInset: Tint = ("#0A2E0A", 0.8)  // ≈ 待截圖校正：上、左內陰影
+    static let startButtonPressedInsetRadius: CGFloat = 2        // ≈ 待截圖校正
+    static let startLabelPressedOffset: CGFloat = 1
     static let startLabelText = "#FFFFFF"
     static let startLabelSize: CGFloat = 15             // ≈ 待截圖校正（14–15）
     static let startLabelShadow: Tint = ("#000000", 0.6)  // ≈ 待截圖校正（.5~.7），1px 右下
