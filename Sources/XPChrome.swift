@@ -435,6 +435,66 @@ extension View {
     func xpTextFieldFrame() -> some View { modifier(XPTextFieldFrame()) }
 }
 
+// MARK: - 立體邊
+
+/// XP 的凸起 / 凹陷邊（同 Win32 `DrawEdge`）：左上一組、右下一組顏色，外 → 內各 1px。
+/// 只畫邊、不管底色，蓋在內容上面
+struct XPBevel: ViewModifier {
+    enum Style {
+        /// 2px 凸起：對話框、⌥Tab 面板
+        case raised
+        /// 1px 淺凹：靜態文字框（⌥Tab 標題框）
+        case sunken
+    }
+
+    let style: Style
+
+    func body(content: Content) -> some View {
+        let (topLeft, bottomRight) = switch style {
+        case .raised: (XPValues.raisedEdgeTopLeft, XPValues.raisedEdgeBottomRight)
+        case .sunken: (XPValues.sunkenEdgeTopLeft, XPValues.sunkenEdgeBottomRight)
+        }
+        content.overlay {
+            Canvas { ctx, size in
+                // 先畫右下、再畫左上：左下 / 右上兩個轉角歸左上那組（同 DrawEdge）
+                for (i, hex) in bottomRight.enumerated() {
+                    let d = CGFloat(i)
+                    let c = GraphicsContext.Shading.color(XPTheme.color(hex))
+                    ctx.fill(Path(CGRect(x: d, y: size.height - 1 - d, width: size.width - 2 * d, height: 1)), with: c)
+                    ctx.fill(Path(CGRect(x: size.width - 1 - d, y: d, width: 1, height: size.height - 2 * d)), with: c)
+                }
+                for (i, hex) in topLeft.enumerated() {
+                    let d = CGFloat(i)
+                    let c = GraphicsContext.Shading.color(XPTheme.color(hex))
+                    ctx.fill(Path(CGRect(x: d, y: d, width: size.width - 2 * d - 1, height: 1)), with: c)
+                    ctx.fill(Path(CGRect(x: d, y: d, width: 1, height: size.height - 2 * d - 1)), with: c)
+                }
+            }
+            .allowsHitTesting(false)
+        }
+    }
+}
+
+extension View {
+    func xpBevel(_ style: XPBevel.Style) -> some View { modifier(XPBevel(style: style)) }
+}
+
+// MARK: - 「已最小化」小標
+
+/// 縮圖左下角的「已最小化」：米色底、1px 灰邊、黑字（預覽卡片與 ⌥Tab 卡片共用）
+struct XPMinimizedBadge: View {
+    var body: some View {
+        Text("已最小化")
+            .font(XPFont.ui(XPValues.uiFontSize - 1))
+            .foregroundStyle(XPTheme.color(XPValues.previewCardText))
+            .padding(.horizontal, XPValues.previewBadgePaddingH)
+            .padding(.vertical, XPValues.previewBadgePaddingV)
+            .background(XPTheme.frameBody)
+            .overlay(Rectangle().strokeBorder(XPTheme.color(XPValues.previewCardBorder), lineWidth: 1))
+            .padding(XPValues.previewBadgeInset)
+    }
+}
+
 // MARK: - 提示框
 
 /// XP 黃色提示框：`#FFFFE1` 底、1px 黑邊、直角、黑字、淡陰影。

@@ -636,6 +636,14 @@ do {
     check(XPValues.chineseFontFamily(installed: ["LiSong Pro", "PingFang TC"]) == "LiSong Pro", "fontFallsToLiSong")
     check(XPValues.chineseFontFamily(installed: []) == "PingFang TC", "fontFallsToPingFang")
 }
+// xpSwitcherValues
+do {
+    let edges = XPValues.raisedEdgeTopLeft + XPValues.raisedEdgeBottomRight
+        + XPValues.sunkenEdgeTopLeft + XPValues.sunkenEdgeBottomRight
+    check(edges.allSatisfy { XPValues.rgba($0) != nil }, "bevelColorsParse")
+    check(XPValues.switcherTitle("文件 1", minimized: false) == "文件 1", "switcherTitlePlain")
+    check(XPValues.switcherTitle("文件 1", minimized: true) == "文件 1（已最小化）", "switcherTitleMinimized")
+}
 
 // XPTaskbarFit
 

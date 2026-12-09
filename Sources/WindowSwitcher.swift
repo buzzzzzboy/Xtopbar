@@ -472,7 +472,7 @@ final class WindowSwitcherController {
     private let tap = WindowSwitcherTap()
     private let model = SwitcherModel()
     private let panel: FloatingPanel
-    private var hosting: FirstMouseHostingView<SwitcherView>?
+    private var hosting: FirstMouseHostingView<XPSwitcherView>?
     private var cancellables = Set<AnyCancellable>()
 
     /// 当前会话的窗口（下标 = 卡片下标）：在屏的在前（层级顺序），最小化的在后
@@ -505,10 +505,15 @@ final class WindowSwitcherController {
         panel.level = .popUpMenu
         panel.hasShadow = true
 
-        let view = SwitcherView(
+        // XP 版：米色面板、方形選取框、底部凹陷標題框（主版 `SwitcherView` 留著照樣編譯）
+        let view = XPSwitcherView(
             model: model,
             prefs: .shared,
-            onCardFrames: { [weak self] frames in self?.cardFrames = frames }
+            onCardFrames: { [weak self] frames in
+                guard let self else { return }
+                self.cardFrames = frames
+                self.logFrames()
+            }
         )
         let host = FirstMouseHostingView(rootView: view)
         host.frame = NSRect(origin: .zero, size: panel.frame.size)
@@ -704,6 +709,7 @@ final class WindowSwitcherController {
         case .cancel:
             end()
         }
+        if active { logSelection("key") }
     }
 
     /// 松开 ⌥ / Return / 点卡片：切到选中的窗口
@@ -767,14 +773,16 @@ final class WindowSwitcherController {
     private func layoutPanel() {
         guard let screen = screen ?? NSScreen.screens.first else { return }
         let visible = screen.visibleFrame
+        // XP 版：卡片沒有標題列，格子下面另有一條標題框（不跟格子縮放），排格子前先扣掉它的高度
         let grid = SwitcherGrid.compute(
             count: windows.count,
-            available: CGSize(width: visible.width * 0.92, height: visible.height * 0.88),
-            card: SwitcherLayout.cardSize,
+            available: CGSize(width: visible.width * 0.92,
+                              height: visible.height * 0.88 - XPSwitcherLayout.footerHeight),
+            card: XPSwitcherLayout.cardSize,
             spacing: SwitcherLayout.spacing,
             padding: SwitcherLayout.padding)
         model.grid = grid
-        let size = SwitcherLayout.panelSize(grid)
+        let size = XPSwitcherLayout.panelSize(grid)
         hosting?.frame = NSRect(origin: .zero, size: size)
         let frame = NSRect(x: visible.midX - size.width / 2, y: visible.midY - size.height / 2,
                            width: size.width, height: size.height).integral
@@ -865,7 +873,10 @@ final class WindowSwitcherController {
         // 只在指针换到另一张卡时才改选中：指针停着不动时，键盘照样能走
         guard hovered != lastHovered else { return }
         lastHovered = hovered
-        if let hovered { model.selected = hovered }
+        if let hovered {
+            model.selected = hovered
+            logSelection("pointer")
+        }
     }
 
     private func hit(_ point: NSPoint) -> Int? {
@@ -883,6 +894,66 @@ final class WindowSwitcherController {
     }
 
     // MARK: - 调试
+
+    /// 日誌：目前選中哪張（驗收腳本拿它對照標題框）
+    private func logSelection(_ reason: String) {
+        guard windows.indices.contains(model.selected) else { return }
+        let win = windows[model.selected]
+        TTLog("switcher select \(model.selected) via \(reason) title=\"\(win.title)\" min=\(win.isMinimized)")
+    }
+
+    /// 日誌：面板位置（AppKit 螢幕座標，原點左下）+ 每張卡在面板裡的位置（原點左上），
+    /// 驗收腳本拿它換算滑鼠要移到哪
+    private func logFrames() {
+        let f = panel.frame
+        let cards = cardFrames.sorted { $0.key < $1.key }
+            .map { "\($0.key)=\(Int($0.value.minX)),\(Int($0.value.minY)),\(Int($0.value.width)),\(Int($0.value.height))" }
+            .joined(separator: ";")
+        TTLog("switcher frames panel=\(Int(f.minX)),\(Int(f.minY)),\(Int(f.width)),\(Int(f.height)) cards=\(cards)")
+    }
+
+    /// `--xp-switcher`：不用鍵盤把面板叫出來截圖。不接管鍵盤、不追指標（主會話的指標輪詢在沒按著 ⌥ 時
+    /// 會直接切過去，這裡不能開），不切換任何視窗：先選第 2 張，3 秒後改選最後一張（有最小化視窗時
+    /// 就是最小化的那張），再 3 秒收起。日誌有「switcher select … via debug」與「xp switcher debug end」
+    func debugShow() {
+        guard !active else { return }
+        let onScreen = SwitcherWindows.onScreen(excluding: getpid())
+        let list = onScreen + cachedMinimized(besides: onScreen)
+        guard !list.isEmpty else {
+            TTLog("xp switcher debug：桌面上沒有視窗")
+            return
+        }
+        session &+= 1
+        let mySession = session
+        active = true
+        windows = list
+        screen = NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) }
+            ?? NSScreen.main ?? NSScreen.screens.first
+        model.selected = list.count < 2 ? 0 : 1
+        rebuildCards()
+        layoutPanel()
+        panel.alphaValue = 1
+        panel.orderFrontRegardless()
+        fetchThumbnails(list.map(\.id), session: mySession)
+        refine(onScreen: onScreen, session: mySession)
+
+        func later(_ delay: Double, _ work: @escaping @MainActor (WindowSwitcherController) -> Void) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                guard let self, self.active, self.session == mySession else { return }
+                work(self)
+            }
+        }
+        // AX 精篩（換上最小化視窗、完整標題）回來後才記
+        later(1.5) { $0.logSelection("debug") }
+        later(3.0) { me in
+            me.model.selected = max(0, me.windows.count - 1)
+            me.logSelection("debug")
+        }
+        later(6.0) { me in
+            me.end()
+            TTLog("xp switcher debug end")
+        }
+    }
 
     /// `--test-switcher`：把格子排版和键盘移动的几组样例写进日志，再列一次当前窗口
     func diagnose() {

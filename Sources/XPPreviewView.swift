@@ -192,7 +192,7 @@ struct XPPreviewCard: View {
         .frame(width: PreviewLayout.cardWidth, height: PreviewLayout.imageHeight)
         .clipped()
         .overlay(alignment: .bottomLeading) {
-            if item.isMinimized { minimizedBadge }
+            if item.isMinimized { XPMinimizedBadge() }
         }
         .overlay(
             Rectangle().strokeBorder(selected ? selectionColor : XPTheme.color(XPValues.previewCardBorder),
@@ -201,17 +201,6 @@ struct XPPreviewCard: View {
         .overlay(alignment: .topTrailing) {
             if canClose { closeButton }
         }
-    }
-
-    private var minimizedBadge: some View {
-        Text("已最小化")
-            .font(XPFont.ui(XPValues.uiFontSize - 1))
-            .foregroundStyle(XPTheme.color(XPValues.previewCardText))
-            .padding(.horizontal, XPValues.previewBadgePaddingH)
-            .padding(.vertical, XPValues.previewBadgePaddingV)
-            .background(XPTheme.frameBody)
-            .overlay(Rectangle().strokeBorder(XPTheme.color(XPValues.previewCardBorder), lineWidth: 1))
-            .padding(XPValues.previewBadgeInset)
     }
 
     /// 關閉鈕：動作在窗口層處理，這裡只畫和上報命中區域。

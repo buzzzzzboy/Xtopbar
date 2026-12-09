@@ -361,6 +361,42 @@ enum XPValues {
     static let previewMediaButtonGap: CGFloat = 3       // 附錄未給
     static let previewMediaGlyphSize: CGFloat = 10      // 附錄未給
 
+    // MARK: - 立體邊（凸起 / 凹陷）
+
+    /// Luna 的 3D 系統色（XP「顯示內容」裡 3D 物件的亮面 / 陰影）。外 → 內排列，
+    /// 左上一組、右下一組，畫法同 Win32 `DrawEdge`
+    static let edgeHighlight = "#FFFFFF"                // 附錄未給：COLOR_3DHIGHLIGHT
+    static let edgeLight = "#F1EFE2"                    // 附錄未給：COLOR_3DLIGHT
+    static let edgeShadow = "#ACA899"                   // 附錄未給：COLOR_3DSHADOW（同平面選單灰邊）
+    static let edgeDarkShadow = "#716F64"               // 附錄未給：COLOR_3DDKSHADOW
+    /// 凸起（EDGE_RAISED，2px）：左上亮、右下暗
+    static let raisedEdgeTopLeft = [edgeLight, edgeHighlight]
+    static let raisedEdgeBottomRight = [edgeDarkShadow, edgeShadow]
+    /// 淺凹（BDR_SUNKENOUTER，1px）：左上暗、右下亮
+    static let sunkenEdgeTopLeft = [edgeShadow]
+    static let sunkenEdgeBottomRight = [edgeHighlight]
+
+    // MARK: - ⌥Tab
+
+    /// 面板：米色本體（`frameBody`）、四周 2px 凸起邊、沒有標題列；內距 / 卡片間距沿用主版 `SwitcherLayout`
+    static let switcherText = "#000000"
+    /// 卡片 = 縮圖格（同預覽卡片的白底灰邊）+ 右下角 32pt App 圖示；縮圖格四周留白給選取框
+    static let switcherCardPadding: CGFloat = 6         // 附錄未給：選取框與縮圖格之間
+    static let switcherIconSize: CGFloat = 32           // 設計文件「卡片上的 App 圖示用 32pt」
+    static let switcherIconInset: CGFloat = 4           // 附錄未給：圖示離縮圖格右下角
+    /// 選中：方形（直角）`selectionFill` 藍框，沒有底色
+    static let switcherSelectionWidth: CGFloat = 2      // 附錄未給
+    /// 面板下方的凹陷標題框（淺凹邊、米色底、黑字置中），顯示選中視窗的標題
+    static let switcherTitleBoxHeight: CGFloat = 22     // 附錄未給
+    static let switcherTitleBoxGap: CGFloat = 10        // 附錄未給：卡片與標題框之間
+    static let switcherTitlePaddingH: CGFloat = 6       // 附錄未給
+    static let switcherMinimizedMarker = "（已最小化）"
+
+    /// 標題框的字：最小化的視窗在標題後面接「（已最小化）」（中間截斷時尾巴的標記保得住）
+    static func switcherTitle(_ title: String, minimized: Bool) -> String {
+        minimized ? title + switcherMinimizedMarker : title
+    }
+
     // MARK: - 控件
 
     static let tooltipFill = "#FFFFE1"

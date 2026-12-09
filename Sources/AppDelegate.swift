@@ -222,6 +222,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
+        // 调试用：`--xp-switcher` 不按 ⌥Tab 直接把 XP ⌥Tab 面板叫出來（選第 2 張 → 3 秒後選最後一張 → 再 3 秒收起，
+        // 不切換視窗），給被動截圖用；日誌有「switcher select … via debug」「switcher frames」
+        if CommandLine.arguments.contains("--xp-switcher") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) {
+                switcher.debugShow()
+            }
+        }
+
         // 调试用：`--test-player-control` 走开始菜单 / 小工具同一条路按 Spotify 的播放，1.5 秒后再按一次
         //（放一下又停回来），结果看日志的 playerControl 行 + Spotify 的状态通知
         if CommandLine.arguments.contains("--test-player-control") {
