@@ -1411,6 +1411,15 @@ final class TabBarController: TabBarHost {
         startMenu.close(animated: animated)
     }
 
+    var isStartMenuOpen: Bool { startMenu.isVisible }
+
+    /// 捏合手势：开开始菜单并直接切到「所有应用」页（已开着就只切页）。
+    /// show() 里会 reset() 回首页，所以要在打开之后再切
+    func openStartMenuAllApps() {
+        if !startMenu.isVisible { toggleStartMenu(search: false) }
+        if startMenu.isVisible { startMenu.showAllApps() }
+    }
+
     func toggleStartMenu() {
         toggleStartMenu(search: false)
     }

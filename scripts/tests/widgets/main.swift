@@ -347,5 +347,268 @@ do {
     check(PlayerMenuMatch.locate(.next, in: [[k(124, 0)]]) == nil, "needsBothArrows")
 }
 
+// MARK: - 捏合手势（PinchRecognizer / MultitouchDelivery，移植自 Lunchnpai）
+
+/// n 根手指平均排在以 (0.5, 0.5) 为圆心、半径 r 的圆上
+func ring(_ n: Int, radius r: Double) -> [TouchPoint] {
+    (0..<n).map { i in
+        let a = Double(i) / Double(n) * 2 * .pi
+        return TouchPoint(x: 0.5 + r * cos(a), y: 0.5 + r * sin(a))
+    }
+}
+func shifted(_ points: [TouchPoint], dx: Double, dy: Double = 0) -> [TouchPoint] {
+    points.map { TouchPoint(x: $0.x + dx, y: $0.y + dy) }
+}
+func isCommit(_ p: PinchPhase) -> Bool { if case .ended(_, true) = p { return true }; return false }
+func isChanged(_ p: PinchPhase) -> Bool { if case .changed = p { return true }; return false }
+
+// pinchFiveFingerInFiresOnceThenOut
+do {
+    var rec = PinchRecognizer(threshold: 0.3, minFingers: 4, cooldown: 0.5)
+    var events: [PinchDirection] = []
+    var t = 0.0
+    for r in stride(from: 0.30, through: 0.05, by: -0.01) {
+        if let e = rec.process(ring(5, radius: r), at: t) { events.append(e) }
+        t += 0.01
+    }
+    let repeatNone = rec.process(ring(5, radius: 0.05), at: t + 1) == nil
+    let liftNone = rec.process([], at: t + 1.1) == nil
+    var out: [PinchDirection] = []
+    var t2 = t + 2
+    for r in stride(from: 0.10, through: 0.30, by: 0.01) {
+        if let e = rec.process(ring(5, radius: r), at: t2) { out.append(e) }
+        t2 += 0.01
+    }
+    check(events == [.pinchIn] && repeatNone && liftNone && out == [.pinchOut], "pinchFiveFingerInFiresOnceThenOut")
+}
+
+// pinchProgressThenLatch
+do {
+    var rec = PinchRecognizer(threshold: 0.3, minFingers: 4, cooldown: 0)
+    var ok = rec.track(ring(5, radius: 0.30), at: 0) == .none
+    if case .changed(.pinchIn, let p) = rec.track(ring(5, radius: 0.30 * 0.85), at: 0.1) { ok = ok && abs(p - 0.5) < 0.01 } else { ok = false }
+    if case .changed(.pinchIn, let p) = rec.track(ring(5, radius: 0.30 * 0.76), at: 0.2) { ok = ok && abs(p - 0.8) < 0.01 } else { ok = false }
+    ok = ok && rec.track(ring(5, radius: 0.30 * 0.6), at: 0.3) == .ended(direction: .pinchIn, committed: true)
+    ok = ok && rec.track(ring(5, radius: 0.1), at: 0.4) == .none && rec.track([], at: 0.5) == .none
+    check(ok, "pinchProgressThenLatch")
+}
+
+// pinchSlowLiftCancelsAndReArms
+do {
+    var rec = PinchRecognizer(threshold: 0.3, minFingers: 4, cooldown: 0)
+    _ = rec.track(ring(5, radius: 0.30), at: 0)
+    _ = rec.track(ring(5, radius: 0.28), at: 0.5)
+    _ = rec.track(ring(5, radius: 0.26), at: 1.0)
+    var ok = rec.track(ring(2, radius: 0.26), at: 1.1) == .ended(direction: .pinchIn, committed: false)
+    ok = ok && rec.track([], at: 1.2) == .none
+    _ = rec.track(ring(5, radius: 0.30), at: 2)
+    ok = ok && rec.track(ring(5, radius: 0.10), at: 2.1) == .ended(direction: .pinchIn, committed: true)
+    check(ok, "pinchSlowLiftCancelsAndReArms")
+}
+
+// pinchInjectedEmptyFrameResolves（看门狗补的空白帧要能收尾）
+do {
+    var rec = PinchRecognizer(threshold: 0.3, minFingers: 4, cooldown: 0)
+    _ = rec.track(ring(5, radius: 0.30), at: 0)
+    var ok = isChanged(rec.track(ring(5, radius: 0.30 * 0.85), at: 0.1))
+    ok = ok && rec.track([], at: 0.22) == .ended(direction: .pinchIn, committed: false)
+    ok = ok && rec.track([], at: 0.3) == .none
+    check(ok, "pinchInjectedEmptyFrameResolves")
+}
+
+// pinchFastFlickCommits
+do {
+    var rec = PinchRecognizer(threshold: 0.3, minFingers: 4, cooldown: 0)
+    _ = rec.track(ring(5, radius: 0.30), at: 0)
+    _ = rec.track(ring(5, radius: 0.30 * 0.94), at: 0.02)
+    _ = rec.track(ring(5, radius: 0.30 * 0.85), at: 0.04)
+    check(rec.track([], at: 0.05) == .ended(direction: .pinchIn, committed: true), "pinchFastFlickCommits")
+}
+
+// pinchFourFingersAcceptedThreeIgnored
+do {
+    var rec = PinchRecognizer(threshold: 0.3, minFingers: 4, cooldown: 0)
+    var four: [PinchDirection] = []
+    for r in stride(from: 0.30, through: 0.05, by: -0.02) {
+        if let e = rec.process(ring(4, radius: r), at: 0) { four.append(e) }
+    }
+    var rec3 = PinchRecognizer(threshold: 0.3, minFingers: 4, cooldown: 0)
+    var three: [PinchPhase] = []
+    for r in stride(from: 0.30, through: 0.05, by: -0.02) { three.append(rec3.track(ring(3, radius: r), at: 0)) }
+    check(four == [.pinchIn] && three.allSatisfy { $0 == .none }, "pinchFourFingersAcceptedThreeIgnored")
+}
+
+// pinchFiveOnlyIgnoresFour（设定「只认五指」）
+do {
+    var rec = PinchRecognizer(threshold: 0.3, minFingers: 5, cooldown: 0)
+    var phases: [PinchPhase] = []
+    for r in stride(from: 0.30, through: 0.05, by: -0.02) { phases.append(rec.track(ring(4, radius: r), at: 0)) }
+    check(phases.allSatisfy { $0 == .none }, "pinchFiveOnlyIgnoresFour")
+}
+
+// pinchFingerCountChangeResetsBaseline
+do {
+    var rec = PinchRecognizer(threshold: 0.3, minFingers: 4, cooldown: 0)
+    _ = rec.process(ring(4, radius: 0.30), at: 0)
+    let a = rec.process(ring(5, radius: 0.18), at: 0.1) == nil
+    let b = rec.process(ring(5, radius: 0.17), at: 0.2) == nil
+    let c = rec.process(ring(5, radius: 0.12), at: 0.3) == .pinchIn
+    check(a && b && c, "pinchFingerCountChangeResetsBaseline")
+}
+
+// pinchCooldownBlocksImmediateRepeat
+do {
+    var rec = PinchRecognizer(threshold: 0.3, minFingers: 4, cooldown: 0.5)
+    _ = rec.process(ring(5, radius: 0.30), at: 0)
+    var ok = rec.process(ring(5, radius: 0.10), at: 0.1) == .pinchIn
+    _ = rec.process([], at: 0.15)
+    _ = rec.process(ring(5, radius: 0.10), at: 0.2)
+    ok = ok && rec.process(ring(5, radius: 0.30), at: 0.3) == nil
+    _ = rec.process([], at: 0.4)
+    _ = rec.process(ring(5, radius: 0.10), at: 1.0)
+    ok = ok && rec.process(ring(5, radius: 0.30), at: 1.1) == .pinchOut
+    check(ok, "pinchCooldownBlocksImmediateRepeat")
+}
+
+// pinchFourFingerSwipeNeverOpens（切桌面：四指横滑，间距晃动 15%）
+do {
+    var rec = PinchRecognizer(threshold: 0.3, minFingers: 4, cooldown: 0)
+    var phases: [PinchPhase] = []
+    for i in 0...20 {
+        let k = Double(i) / 20
+        let wobble = 1 - 0.15 * sin(.pi * k)
+        phases.append(rec.track(shifted(ring(4, radius: 0.15 * wobble), dx: -0.3 * k), at: k * 0.3))
+    }
+    phases.append(rec.track([], at: 0.35))
+    check(phases.allSatisfy { $0 == .none }, "pinchFourFingerSwipeNeverOpens")
+}
+
+// pinchVerticalSwipeWithFastLiftDoesNotFlick（指挥中心：快速上滑）
+do {
+    var rec = PinchRecognizer(threshold: 0.3, minFingers: 4, cooldown: 0)
+    var phases: [PinchPhase] = []
+    for i in 0...6 {
+        let k = Double(i) / 6
+        phases.append(rec.track(shifted(ring(4, radius: 0.15 * (1 - 0.1 * k)), dx: 0, dy: 0.25 * k), at: k * 0.06))
+    }
+    phases.append(rec.track([], at: 0.07))
+    check(!phases.contains(where: isCommit) && !phases.contains(where: isChanged), "pinchVerticalSwipeWithFastLiftDoesNotFlick")
+}
+
+// pinchThatTurnsIntoSwipeRollsBack
+do {
+    var rec = PinchRecognizer(threshold: 0.3, minFingers: 4, cooldown: 0)
+    _ = rec.track(ring(4, radius: 0.15), at: 0)
+    var ok = isChanged(rec.track(ring(4, radius: 0.15 * 0.95), at: 0.02))
+    ok = ok && rec.track(shifted(ring(4, radius: 0.15 * 0.95), dx: 0.1), at: 0.04) == .ended(direction: .pinchIn, committed: false)
+    ok = ok && rec.track(ring(4, radius: 0.05), at: 0.06) == .none && rec.track([], at: 0.08) == .none
+    _ = rec.track(ring(4, radius: 0.15), at: 1)
+    ok = ok && rec.track(ring(4, radius: 0.05), at: 1.1) == .ended(direction: .pinchIn, committed: true)
+    check(ok, "pinchThatTurnsIntoSwipeRollsBack")
+}
+
+// pinchWithDriftingCentroidStillCommits（真实五指捏合：重心会偏一点）
+do {
+    let start = [TouchPoint(x: 0.30, y: 0.70), TouchPoint(x: 0.42, y: 0.75), TouchPoint(x: 0.54, y: 0.74),
+                 TouchPoint(x: 0.65, y: 0.68), TouchPoint(x: 0.35, y: 0.30)]
+    let target = TouchPoint(x: 0.48, y: 0.60)
+    var rec = PinchRecognizer(threshold: 0.3, minFingers: 4, cooldown: 0)
+    var committed = false
+    for i in 0...10 {
+        let k = Double(i) / 10 * 0.7
+        let frame = start.map { TouchPoint(x: $0.x + (target.x - $0.x) * k, y: $0.y + (target.y - $0.y) * k) }
+        if rec.track(frame, at: Double(i) * 0.02) == .ended(direction: .pinchIn, committed: true) { committed = true }
+    }
+    check(committed, "pinchWithDriftingCentroidStillCommits")
+}
+
+// pinchWobbleBackPastStartNeverFlipsDirection
+do {
+    var rec = PinchRecognizer(threshold: 0.3, minFingers: 4, cooldown: 0)
+    _ = rec.track(ring(4, radius: 0.15), at: 0)
+    var ok = isChanged(rec.track(ring(4, radius: 0.14), at: 0.02))
+    ok = ok && rec.track(ring(4, radius: 0.16), at: 0.04) == .changed(direction: .pinchIn, progress: 0)
+    ok = ok && rec.track([], at: 0.06) == .ended(direction: .pinchIn, committed: false)
+    check(ok, "pinchWobbleBackPastStartNeverFlipsDirection")
+}
+
+// pinchFingerLandingMidPinchRollsBack
+do {
+    var rec = PinchRecognizer(threshold: 0.3, minFingers: 4, cooldown: 0)
+    _ = rec.track(ring(4, radius: 0.15), at: 0)
+    var ok = isChanged(rec.track(ring(4, radius: 0.135), at: 0.02))
+    ok = ok && rec.track(ring(5, radius: 0.135), at: 0.04) == .ended(direction: .pinchIn, committed: false)
+    ok = ok && isChanged(rec.track(ring(5, radius: 0.10), at: 0.06))
+    ok = ok && rec.track(ring(5, radius: 0.09), at: 0.08) == .ended(direction: .pinchIn, committed: true)
+    check(ok, "pinchFingerLandingMidPinchRollsBack")
+}
+
+// pinchSwipeWithRestingThumbIsNotAPinch（大拇指放着、四指上下滑）
+do {
+    let thumb = TouchPoint(x: 0.346, y: 0.142)
+    let fingers = [TouchPoint(x: 0.62, y: 0.80), TouchPoint(x: 0.72, y: 0.84),
+                   TouchPoint(x: 0.80, y: 0.83), TouchPoint(x: 0.88, y: 0.78)]
+    var ok = true
+    for dy in [-0.25, 0.2] {
+        var rec = PinchRecognizer(threshold: 0.3, minFingers: 4, cooldown: 0)
+        var phases: [PinchPhase] = []
+        for i in 0...30 {
+            let k = Double(i) / 30
+            phases.append(rec.track(fingers.map { TouchPoint(x: $0.x, y: $0.y + dy * k) } + [thumb], at: k * 0.24))
+        }
+        phases.append(rec.track([], at: 0.25))
+        ok = ok && phases.allSatisfy { $0 == .none }
+    }
+    check(ok, "pinchSwipeWithRestingThumbIsNotAPinch")
+}
+
+// pinchPartialThenGradualLiftEndsOnce（手指一根根抬：5→4→3→2→0）
+do {
+    var rec = PinchRecognizer(threshold: 0.3, minFingers: 4, cooldown: 0)
+    _ = rec.track(ring(5, radius: 0.30), at: 0)
+    let started = isChanged(rec.track(ring(5, radius: 0.30 * 0.85), at: 0.1))
+    var phases: [PinchPhase] = []
+    phases.append(rec.track(ring(4, radius: 0.30 * 0.85), at: 0.11))
+    phases.append(rec.track(ring(3, radius: 0.30 * 0.85), at: 0.12))
+    phases.append(rec.track(ring(2, radius: 0.30 * 0.85), at: 0.13))
+    phases.append(rec.track([], at: 0.14))
+    let ended = phases.filter { if case .ended = $0 { return true }; return false }
+    check(started && ended == [.ended(direction: .pinchIn, committed: false)], "pinchPartialThenGradualLiftEndsOnce")
+}
+
+// pinchCommittedThenGradualLiftReArms
+do {
+    var rec = PinchRecognizer(threshold: 0.3, minFingers: 4, cooldown: 0)
+    _ = rec.track(ring(5, radius: 0.30), at: 0)
+    var ok = rec.track(ring(5, radius: 0.10), at: 0.1) == .ended(direction: .pinchIn, committed: true)
+    for n in [4, 3, 2, 1, 0] { _ = rec.track(ring(n, radius: 0.10), at: 0.2 + Double(5 - n) * 0.01) }
+    _ = rec.track(ring(5, radius: 0.30), at: 1.0)
+    ok = ok && rec.track(ring(5, radius: 0.10), at: 1.1) == .ended(direction: .pinchIn, committed: true)
+    check(ok, "pinchCommittedThenGradualLiftReArms")
+}
+
+// multitouchGradualLiftDeliversEmptyFrame（帧过滤要放行最后的空白帧）
+do {
+    var previous: Int32 = 5
+    var delivered: [Int32] = []
+    for n: Int32 in [4, 3, 2, 1, 0] {
+        if MultitouchDelivery.shouldDeliver(count: n, previous: previous, threshold: 4) {
+            delivered.append(n)
+            previous = n
+        }
+    }
+    check(delivered.contains(0), "multitouchGradualLiftDeliversEmptyFrame")
+}
+
+// multitouchOrdinaryUseDropped（日常一、二指操作不叫醒主线程）
+do {
+    var previous: Int32 = 0
+    var delivered = 0
+    for n: Int32 in [1, 1, 2, 2, 1, 0, 1, 2, 0] {
+        if MultitouchDelivery.shouldDeliver(count: n, previous: previous, threshold: 4) { delivered += 1; previous = n }
+    }
+    check(delivered == 0, "multitouchOrdinaryUseDropped")
+}
+
 if failures > 0 { print("\(failures) FAILED"); exit(1) }
 print("ALL PASS")

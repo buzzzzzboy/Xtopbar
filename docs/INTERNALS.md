@@ -34,6 +34,10 @@ Sources/
   WindowSwitcher.swift       ⌥Tab 視窗切換器（取窗口 + 格狀排版 + 檢視 + 會話控制）
   WindowSwitcherTap.swift    ⌥Tab 鍵盤鉤子（CGEventTap，會話中接管整個鍵盤）
   FloatingPanel.swift        懸浮面板 + 視窗層命中測試 + 除錯日誌
+  PinchRecognizer.swift      四／五指捏合辨識 + 多點觸控幀過濾（純邏輯，可離線測；移植自 Lunchnpai）
+  MultitouchSupport.h        私有 MultitouchSupport 的 C 型別（MTTouch 佈局），build.sh 以 -import-objc-header 帶入
+  MultitouchBridge.swift     dlopen 私有 MultitouchSupport，逐幀把觸點交到主執行緒
+  PinchGesture.swift         捏合手勢接線：偏好、動作（開始選單 / 搜尋頁 / 所有應用 / 表情 / Google 搜尋）、看門狗、切桌面保險
   Updater.swift              線上更新（檢查 GitHub Releases + 下載替換自身）
 Resources/Info.plist
 scripts/make-signing-identity.sh   自簽名憑證
@@ -314,6 +318,21 @@ Google Chrome          2              7
 - 兜底分兩種：沒授權、認不出選單 → 媒體鍵（舊行為）；認出來但按下失敗 → 只記日誌，因為退回媒體鍵多半又控制到瀏覽器。播放器沒在跑時，上一首／下一首不做事，播放鍵照舊先把它開起來
 - AX 逾時設 0.5 秒（`AXUIElementSetMessagingTimeout`）：在主執行緒上，播放器卡住不能拖住整條工作列
 
+### 捏合手勢：私有 MultitouchSupport + 自己辨識
+
+- 移植自作者的 Lunchnpai（`~/lunchnpai`），辨識器與測試幾乎原樣搬過來；Xtopbar 只取「到門檻才觸發」，不做 Lunchnpai 那種面板跟著手指淡入
+- 公開 API 拿不到全域的多指觸點（`.magnify` 只有兩指縮放），只能 `dlopen` 私有的 `MultitouchSupport.framework`、`dlsym` 取 `MTDeviceCreateList` / `MTRegisterContactFrameCallback` / `MTDeviceStart` 等。任何一個符號找不到 → `MultitouchBridge.init` 回 nil，整個功能靜默停用，設定頁顯示無法使用
+- `MTTouch` 的佈局放在 C 標頭 `Sources/MultitouchSupport.h`，由 C 規則保證；`build.sh` 加 `-import-objc-header`。`test-widgets.sh` 只編純邏輯的 `PinchRecognizer.swift`，不需要它
+- **幀過濾在 callback 執行緒上做**（`MultitouchDelivery.shouldDeliver`）：手指數低於門檻、上一幀也低於門檻的幀直接丟，日常一、二指操作不叫醒主執行緒。但一定要放行「全部抬起的空白幀」—— 手是一根根抬起的，少了它辨識器的「一次手勢一次觸發」鎖永遠解不開，之後每次捏合都被默默忽略
+- **捏合 vs 滑動**：捏合是手指往重心收 / 散（spread 變），滑動是重心本身移動。重心位移明顯大於 spread 變化 ×1.5、且超過 0.05 → 當成滑動，直到全部抬起都不理；方向一旦認定整個手勢不翻轉。大拇指放著、四指上下滑（App Exposé / 指揮中心）也照這條排掉
+- **看門狗**：有手指的幀之後 150ms 沒有新幀，補一個空白幀 —— 有些觸控板抬手時不送最後一幀
+- **切桌面保險**：捏合打開後 1 秒內 `activeSpaceDidChange`，代表其實是四指滑動，收回去
+- 系統自己的捏合（`TrackpadFiveFingerPinchGesture`，內建與藍牙觸控板各存一份）還開著時，捏合打開讓位不動作（只在觸發那一刻讀）；張開收起不受影響。指揮中心開著時兩個方向都不動作
+- 捏合只負責打開、張開只負責收起，不是 toggle：已開著再捏合不做事
+- 「開始選單所有應用」：`StartMenuController.show()` 會 `reset()` 回首頁，所以先照常打開、再 `showAllApps()` 切頁（`TabBarController.openStartMenuAllApps`）；同一幀內完成，開場動畫直接就是所有應用頁
+- 開關關掉時 `MTDeviceStop` 並解除 callback，完全不收幀；睡眠喚醒後 `restart()` 重新列舉裝置。中途才接上的藍牙觸控板要等下一次喚醒或切一次開關才收得到（同 Lunchnpai）
+- 除錯：`--test-pinch` 把框架是否載入、裝置數、系統手勢、偏好寫進日誌；除錯模式下每次手勢結束記一行 `pinch ended …` 與 spread / 重心位移，原始觸點每 15 幀記一次
+
 ## Dock 化：停靠邊、固定、開始選單
 
 **1. 停靠邊（`DockEdge` / `DockGeometry`）**
@@ -448,6 +467,8 @@ open Xtopbar.app --args --settings      # 直接拉起設定視窗
 open Xtopbar.app --args --test-login    # 跑一遍 SMAppService 註冊/取消註冊並記錄結果
 open Xtopbar.app --args --test-pins       # 列印固定 / 執行分組、兩種停靠邊的條 / 喚出區 / 開始選單位置、一次應用搜尋
 open Xtopbar.app --args --start-menu      # 啟動後直接彈開始選單
+open Xtopbar.app --args --start-menu-all  # 啟動後直接把開始選單開在「所有應用」頁（捏合手勢同一個入口）
+open Xtopbar.app --args --test-pinch      # 捏合手勢：框架是否載入、觸控板裝置數、系統捏合手勢、偏好
 open Xtopbar.app --args --test-player-control  # 用 AX 按 Spotify 播放、1.5 秒後再按一次，看日誌 playerControl 行
 ```
 

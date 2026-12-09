@@ -389,6 +389,8 @@ struct SettingsView: View {
                 .foregroundStyle(.secondary)
         }
 
+        PinchGestureSection(prefs: prefs)
+
         Section("固定與隱藏的 App") {
             PinnedAppsRow(title: "固定到工作列", pins: $prefs.dockPins, reorderable: true)
             PinnedAppsRow(title: "固定到開始選單", pins: $prefs.startPins, reorderable: true)
@@ -1092,6 +1094,60 @@ private struct SalarySettings: View {
 
 /// 设定 → Dock 与开始菜单 →「工作列小工具」：一列一颗（名字 / 槽位 / 上下移 / 移除）+ 新增菜单。
 /// 直接改偏好（规则同 `AppCatalog` 那几个方法，都走 `TaskbarWidgetList`），条订阅偏好自己重排
+/// 触控板四／五指捏合：开关、手指数、打开什么；系统自己的捏合手势还开着时提示去关
+private struct PinchGestureSection: View {
+    @ObservedObject var prefs: Preferences
+    /// 系统设定在别的 App 里改，这里看不到变化：设定页出现、App 重新启用时重读
+    @State private var systemPinchOn = PinchGesture.systemPinchGestureEnabled
+    private let available = PinchGesture.shared.isAvailable
+
+    var body: some View {
+        Section("觸控式軌跡板") {
+            Toggle("捏合手勢", isOn: $prefs.pinchEnabled)
+                .toggleStyle(.switch)
+                .disabled(!available)
+
+            Picker("手指數", selection: $prefs.pinchMinFingers) {
+                Text("四指以上").tag(4)
+                Text("只認五指").tag(5)
+            }
+            .pickerStyle(.segmented)
+            .disabled(!available || !prefs.pinchEnabled)
+
+            Picker("捏合打開", selection: $prefs.pinchAction) {
+                ForEach(PinchAction.allCases) { Text($0.title).tag($0) }
+            }
+            .disabled(!available || !prefs.pinchEnabled)
+
+            if !available {
+                Text("這台 Mac 無法使用：系統的觸控框架載入失敗（可能是 macOS 更新改掉了私有介面）。")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            } else {
+                Text("在觸控板上用四指或五指捏合打開，張開手指收起。捏到底或快速一撥就觸發；四指左右滑動切桌面、上滑開指揮中心不會誤開。")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            }
+
+            if available && prefs.pinchEnabled && systemPinchOn {
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.yellow)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("macOS 自己的捏合手勢還開著，捏合會打開系統的「應用程式」視窗，Xtopbar 先讓位不動作。請到「觸控式軌跡板 › 更多手勢」關閉「顯示應用程式」。")
+                            .font(.system(size: 11))
+                        Button("打開觸控式軌跡板設定") { PinchGesture.openTrackpadSettings() }
+                    }
+                }
+            }
+        }
+        .onAppear { systemPinchOn = PinchGesture.systemPinchGestureEnabled }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            systemPinchOn = PinchGesture.systemPinchGestureEnabled
+        }
+    }
+}
+
 private struct TaskbarWidgetsSection: View {
     @ObservedObject var prefs: Preferences
 

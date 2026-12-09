@@ -85,6 +85,7 @@ xcrun swiftc -O -sdk "$SDK" -target "arm64-apple-macosx${MIN_OS}" \
   -parse-as-library \
   -framework AppKit -framework SwiftUI -framework ApplicationServices \
   -framework ScreenCaptureKit \
+  -import-objc-header Sources/MultitouchSupport.h \
   -o "build/${NAME}" \
   Sources/*.swift
 

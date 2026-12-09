@@ -213,6 +213,9 @@ final class Preferences: ObservableObject {
         static let webSearchHotKey = "webSearchHotKey"
         static let emojiHotKey   = "emojiHotKey"
         static let emojiDoubleOption = "emojiDoubleOption"
+        static let pinchEnabled  = "pinchEnabled"
+        static let pinchMinFingers = "pinchMinFingers"
+        static let pinchAction   = "pinchAction"
         static let iconOnly      = "iconOnly"
         static let taskbarGrouping = "taskbarGrouping"
         static let groupingOverrides = "groupingOverrides"
@@ -423,6 +426,21 @@ final class Preferences: ObservableObject {
         didSet { d.set(emojiDoubleOption, forKey: Key.emojiDoubleOption) }
     }
 
+    /// 触控板四／五指捏合（PinchGesture）。系统自己的捏合手势还开着时会让位，见设定页的提示
+    @Published var pinchEnabled: Bool = true {
+        didSet { d.set(pinchEnabled, forKey: Key.pinchEnabled) }
+    }
+
+    /// 至少几根手指才算捏合：4 = 四指或五指，5 = 只认五指
+    @Published var pinchMinFingers: Int = 4 {
+        didSet { d.set(pinchMinFingers, forKey: Key.pinchMinFingers) }
+    }
+
+    /// 捏合打开什么（张开手指收起同一个）
+    @Published var pinchAction: PinchAction = .startMenu {
+        didSet { d.set(pinchAction.rawValue, forKey: Key.pinchAction) }
+    }
+
     /// 只显示图标（Dock 风格大图标，名字放到悬停提示里）。关掉 = 图标 + 名称的标签。
     @Published var iconOnly: Bool = false {
         didSet { d.set(iconOnly, forKey: Key.iconOnly) }
@@ -631,6 +649,9 @@ final class Preferences: ObservableObject {
             webSearchHotKey = data.isEmpty ? nil : (try? JSONDecoder().decode(HotKey.self, from: data)) ?? .defaultWebSearch
         }
         if d.object(forKey: Key.emojiDoubleOption) != nil { emojiDoubleOption = d.bool(forKey: Key.emojiDoubleOption) }
+        if d.object(forKey: Key.pinchEnabled) != nil { pinchEnabled = d.bool(forKey: Key.pinchEnabled) }
+        if d.object(forKey: Key.pinchMinFingers) != nil { pinchMinFingers = d.integer(forKey: Key.pinchMinFingers) == 5 ? 5 : 4 }
+        if let raw = d.string(forKey: Key.pinchAction), let a = PinchAction(rawValue: raw) { pinchAction = a }
         if let data = d.data(forKey: Key.emojiHotKey) {
             emojiHotKey = data.isEmpty ? nil : (try? JSONDecoder().decode(HotKey.self, from: data)) ?? .defaultEmoji
         }

@@ -116,7 +116,7 @@ final class WebSearchController {
     private var outsideMonitor: Any?
     private var resignObserver: NSObjectProtocol?
 
-    private var isVisible = false
+    private(set) var isVisible = false
 
     private init() {}
 
