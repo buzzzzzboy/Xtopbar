@@ -112,6 +112,13 @@ final class StartMenuController {
         model.openFolder = id
     }
 
+    /// 菜单开着时切到「所有应用」页（捏合手势可以直接开到这页）
+    func showAllApps() {
+        model.searching = false
+        model.openFolder = nil
+        model.showAll = true
+    }
+
     /// 菜单开着时切到搜索页（焦点回搜索框）
     func enterSearch() {
         model.openFolder = nil

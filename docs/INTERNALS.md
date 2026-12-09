@@ -37,7 +37,7 @@ Sources/
   PinchRecognizer.swift      四／五指捏合辨識 + 多點觸控幀過濾（純邏輯，可離線測；移植自 Lunchnpai）
   MultitouchSupport.h        私有 MultitouchSupport 的 C 型別（MTTouch 佈局），build.sh 以 -import-objc-header 帶入
   MultitouchBridge.swift     dlopen 私有 MultitouchSupport，逐幀把觸點交到主執行緒
-  PinchGesture.swift         捏合手勢接線：偏好、動作（開始選單 / 搜尋頁 / 表情 / Google 搜尋）、看門狗、切桌面保險
+  PinchGesture.swift         捏合手勢接線：偏好、動作（開始選單 / 搜尋頁 / 所有應用 / 表情 / Google 搜尋）、看門狗、切桌面保險
   Updater.swift              線上更新（檢查 GitHub Releases + 下載替換自身）
 Resources/Info.plist
 scripts/make-signing-identity.sh   自簽名憑證
@@ -329,6 +329,7 @@ Google Chrome          2              7
 - **切桌面保險**：捏合打開後 1 秒內 `activeSpaceDidChange`，代表其實是四指滑動，收回去
 - 系統自己的捏合（`TrackpadFiveFingerPinchGesture`，內建與藍牙觸控板各存一份）還開著時，捏合打開讓位不動作（只在觸發那一刻讀）；張開收起不受影響。指揮中心開著時兩個方向都不動作
 - 捏合只負責打開、張開只負責收起，不是 toggle：已開著再捏合不做事
+- 「開始選單所有應用」：`StartMenuController.show()` 會 `reset()` 回首頁，所以先照常打開、再 `showAllApps()` 切頁（`TabBarController.openStartMenuAllApps`）；同一幀內完成，開場動畫直接就是所有應用頁
 - 開關關掉時 `MTDeviceStop` 並解除 callback，完全不收幀；睡眠喚醒後 `restart()` 重新列舉裝置。中途才接上的藍牙觸控板要等下一次喚醒或切一次開關才收得到（同 Lunchnpai）
 - 除錯：`--test-pinch` 把框架是否載入、裝置數、系統手勢、偏好寫進日誌；除錯模式下每次手勢結束記一行 `pinch ended …` 與 spread / 重心位移，原始觸點每 15 幀記一次
 
@@ -466,6 +467,7 @@ open Xtopbar.app --args --settings      # 直接拉起設定視窗
 open Xtopbar.app --args --test-login    # 跑一遍 SMAppService 註冊/取消註冊並記錄結果
 open Xtopbar.app --args --test-pins       # 列印固定 / 執行分組、兩種停靠邊的條 / 喚出區 / 開始選單位置、一次應用搜尋
 open Xtopbar.app --args --start-menu      # 啟動後直接彈開始選單
+open Xtopbar.app --args --start-menu-all  # 啟動後直接把開始選單開在「所有應用」頁（捏合手勢同一個入口）
 open Xtopbar.app --args --test-pinch      # 捏合手勢：框架是否載入、觸控板裝置數、系統捏合手勢、偏好
 open Xtopbar.app --args --test-player-control  # 用 AX 按 Spotify 播放、1.5 秒後再按一次，看日誌 playerControl 行
 ```

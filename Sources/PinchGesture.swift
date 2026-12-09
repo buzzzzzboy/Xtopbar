@@ -1,9 +1,10 @@
 import AppKit
 
-/// 捏合打開什麼（設定可選，張開手指收起同一個）
+/// 捏合打開什麼（設定可選，張開手指收起同一個）。rawValue 存進偏好，改名要寫搬遷
 enum PinchAction: String, CaseIterable, Identifiable {
     case startMenu
     case startSearch
+    case allApps
     case emoji
     case webSearch
 
@@ -13,6 +14,7 @@ enum PinchAction: String, CaseIterable, Identifiable {
         switch self {
         case .startMenu:   return "開始選單"
         case .startSearch: return "開始選單搜尋頁"
+        case .allApps:     return "開始選單所有應用"
         case .emoji:       return "表情符號選擇器"
         case .webSearch:   return "Google 搜尋"
         }
@@ -143,7 +145,7 @@ final class PinchGesture {
 
     private func isOpen(_ action: PinchAction) -> Bool {
         switch action {
-        case .startMenu, .startSearch: return fleet?.isStartMenuOpen ?? false
+        case .startMenu, .startSearch, .allApps: return fleet?.isStartMenuOpen ?? false
         case .emoji:                   return EmojiPickerController.shared.isVisible
         case .webSearch:               return WebSearchController.shared.isVisible
         }
@@ -153,6 +155,7 @@ final class PinchGesture {
         switch action {
         case .startMenu:   fleet?.toggleStartMenu()
         case .startSearch: fleet?.toggleStartMenu(search: true)
+        case .allApps:     fleet?.openStartMenuAllApps()
         case .emoji:       EmojiPickerController.shared.show()
         case .webSearch:   fleet?.toggleWebSearch()
         }
@@ -160,7 +163,7 @@ final class PinchGesture {
 
     private func close(_ action: PinchAction) {
         switch action {
-        case .startMenu, .startSearch: fleet?.closeStartMenus()
+        case .startMenu, .startSearch, .allApps: fleet?.closeStartMenus()
         case .emoji:                   EmojiPickerController.shared.close()
         case .webSearch:               WebSearchController.shared.close()
         }

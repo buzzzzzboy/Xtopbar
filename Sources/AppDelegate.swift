@@ -132,6 +132,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
+        // 调试用：`--start-menu-all` 启动后直接把开始菜单开在「所有应用」页（捏合手势同一个入口）
+        if CommandLine.arguments.contains("--start-menu-all") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+                fleet.openStartMenuAllApps()
+            }
+        }
+
         // 调试用：`--test-pinch` 把捏合手势的框架 / 装置 / 系统手势 / 偏好状态写进日志
         if CommandLine.arguments.contains("--test-pinch") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
