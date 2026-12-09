@@ -280,6 +280,11 @@ enum XPValues {
     static let menuShadow: Tint = ("#000000", 0.35)     // 附錄未給
     /// 右鍵 / 層疊選單開啟的淡入（全 XP 版唯一的動畫）
     static let menuFadeIn: Double = 0.15
+    /// 層疊選單（所有程式、資料夾）每欄寬的下限 / 上限：照最長的名稱，超過上限就截斷
+    static let flyoutColumnMinWidth: CGFloat = 140      // 附錄未給
+    static let flyoutColumnMaxWidth: CGFloat = 280      // 附錄未給
+    /// 層疊選單分成多欄時，欄與欄之間的直線（色同 `menuBorder`）
+    static let flyoutColumnRuleWidth: CGFloat = 1       // 附錄未給
 
     // MARK: - 視窗外框
 

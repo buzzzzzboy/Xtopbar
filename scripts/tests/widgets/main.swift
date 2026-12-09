@@ -714,5 +714,36 @@ do {
           && !XPStartMenuLayout.dropsIntoFolder(pointerY: 132, row: row), "dropFolderEdgesReorder")
 }
 
+// XPMenuLayout：層疊選單分欄與飛出位置（座標系：原點左上、y 向下，與 tabFrames 同）
+check(XPMenuLayout.columns(count: 0, maxRows: 10).isEmpty, "columnsEmpty")
+check(XPMenuLayout.columns(count: 5, maxRows: 10) == [0..<5], "columnsSingle")
+check(XPMenuLayout.columns(count: 25, maxRows: 10) == [0..<10, 10..<20, 20..<25], "columnsSplit")
+check(XPMenuLayout.columns(count: 3, maxRows: 0) == [0..<1, 1..<2, 2..<3], "columnsMinOneRow")
+do {
+    let screen = CGRect(x: 0, y: 0, width: 1000, height: 800)
+    let p = XPMenuLayout.origin(anchor: CGRect(x: 100, y: 400, width: 190, height: 30),
+                                size: CGSize(width: 200, height: 300), screen: screen)
+    check(p == CGPoint(x: 290, y: 400), "flyoutOpensRight")
+    let q = XPMenuLayout.origin(anchor: CGRect(x: 700, y: 400, width: 190, height: 30),
+                                size: CGSize(width: 400, height: 300), screen: screen)
+    check(q.x == 300, "columnsFlipLeftWhenNoRoom")
+    let r = XPMenuLayout.origin(anchor: CGRect(x: 100, y: 700, width: 190, height: 30),
+                                size: CGSize(width: 200, height: 300), screen: screen)
+    check(r.y == 500, "flyoutPushedUpIntoScreen")
+    // 左右都放不下（直立小螢幕、App 很多）：貼螢幕左緣，不跑出螢幕
+    let s = XPMenuLayout.origin(anchor: CGRect(x: 100, y: 400, width: 190, height: 30),
+                                size: CGSize(width: 900, height: 300), screen: screen)
+    check(s.x == 0, "flyoutClampedToScreenLeft")
+    // 副螢幕在主螢幕左邊（x 為負）也照樣夾在那個螢幕裡
+    let side = CGRect(x: -800, y: -200, width: 800, height: 600)
+    let t = XPMenuLayout.origin(anchor: CGRect(x: -700, y: 300, width: 190, height: 30),
+                                size: CGSize(width: 700, height: 500), screen: side)
+    check(t == CGPoint(x: -800, y: -100), "flyoutClampedOnSecondaryScreen")
+}
+// 欄寬：總寬超過螢幕就把每欄縮到放得下
+check(XPMenuLayout.columnWidth(natural: 220, columns: 3, screenWidth: 1000) == 220, "columnWidthNatural")
+check(XPMenuLayout.columnWidth(natural: 220, columns: 5, screenWidth: 1000) == 200, "columnWidthShrinksToScreen")
+check(XPMenuLayout.columnWidth(natural: 220, columns: 0, screenWidth: 1000) == 220, "columnWidthNoColumns")
+
 if failures > 0 { print("\(failures) FAILED"); exit(1) }
 print("ALL PASS")

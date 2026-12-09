@@ -98,6 +98,10 @@ final class StartMenuController {
     private var monitors: [Any] = []
     private var resignObserver: NSObjectProtocol?
     private weak var barWindow: NSWindow?
+    /// XP「所有程式」/ 資料夾的層疊選單（每層一個面板，比开始菜单高一层）
+    private let flyouts = XPFlyoutMenu(library: .shared, prefs: .shared)
+    /// 这次弹出时条的位置：层叠选单算可用范围时扣掉
+    private var barFrame: NSRect?
 
     /// 菜单收起时回调（条据此复位开始按钮的按下态、重新计自动隐藏）
     var onClose: (@MainActor () -> Void)?
@@ -162,7 +166,8 @@ final class StartMenuController {
                 self?.close()
                 SettingsWindowController.shared.show()
             },
-            onDismiss: { [weak self] in self?.close() }
+            onDismiss: { [weak self] in self?.close() },
+            onFlyout: { [weak self] kind, anchor in self?.flyoutChanged(kind, anchor: anchor) }
         )
         let host = FirstMouseHostingView(rootView: view)
         host.frame = NSRect(origin: .zero, size: size)
@@ -175,6 +180,21 @@ final class StartMenuController {
         host.alphaValue = 0
         panel.contentView = clip
         hosting = host
+        flyouts.onLaunch = { [weak self] app in self?.launch(app) }
+    }
+
+    /// 开始菜单里的「所有程式」/ 资料夹列要飞出（或收起）层叠选单
+    private func flyoutChanged(_ kind: XPFlyoutKind?, anchor: CGRect) {
+        guard let kind else { flyouts.closeAll(); return }
+        guard isVisible else { return }
+        // 各列位置还没量到（刚打开就被捏合手势切到所有程式）：贴着整个菜单的右缘飞出
+        var anchor = anchor
+        if anchor.isEmpty {
+            let f = panel.frame
+            let top = NSScreen.screens.first?.frame.maxY ?? 0
+            anchor = CGRect(x: f.minX, y: top - f.maxY, width: f.width, height: f.height)
+        }
+        flyouts.open(kind, anchor: anchor, barFrame: barFrame)
     }
 
     // MARK: - 显示 / 收起
@@ -187,6 +207,7 @@ final class StartMenuController {
     ///   - search: 直接开在搜索页（全局快捷键）
     func show(anchorInScreen: NSRect, barFrame: NSRect, barWindow: NSWindow, search: Bool = false) {
         self.barWindow = barWindow
+        self.barFrame = barFrame
         AppLibrary.shared.refreshIfStale()
         NowPlaying.shared.menuDidOpen()
         model.reset()
@@ -245,6 +266,7 @@ final class StartMenuController {
 
     /// - Parameter animated: 调度中心 / 设置变更这类"整个场景要换"的场合传 false，直接消失
     func close(animated: Bool = true) {
+        flyouts.closeAll()
         guard isVisible else {
             // 收起动画播到一半又要求立刻关：直接收尾
             if closing, !animated { finishClose() }
@@ -370,7 +392,8 @@ final class StartMenuController {
                     let w = event.window
                     // 右键菜单是独立的弹出窗口，点菜单项不算点外面
                     let isMenu = (w?.level.rawValue ?? 0) >= NSWindow.Level.popUpMenu.rawValue
-                    if w !== self.panel, w !== self.barWindow, !isMenu { self.close() }
+                    // 层叠选单（所有程式 / 资料夹）是开始菜单的一部分
+                    if w !== self.panel, w !== self.barWindow, !isMenu, !self.flyouts.owns(w) { self.close() }
                 }
                 return event
             }) { monitors.append(m) }
@@ -404,7 +427,9 @@ final class StartMenuController {
         if let editor = panel.firstResponder as? NSTextView, editor.hasMarkedText() { return false }
         switch keyCode {
         case 53: // Esc：有搜索词先清空，再退出搜索模式，再按一次收起
-            if !model.query.isEmpty {
+            if flyouts.closeDeepest() {
+                // 层叠选单的子层（所有程式里的资料夹）：一次只收一层，同 XP
+            } else if !model.query.isEmpty {
                 model.query = ""
             } else if model.searching {
                 model.searching = false

@@ -41,6 +41,9 @@ struct XPStartMenuView: View {
     let onSettings: () -> Void
     /// 收起選單（右欄開資料夾、登出 / 關機前先收）。主版沒有這個參數，有預設值所以照主版的參數也能建
     var onDismiss: () -> Void = {}
+    /// 層疊選單開 / 收（kind 為 nil = 收起）：飛出的面板由控制器的 `XPFlyoutMenu` 畫。
+    /// anchor 是觸發那一列的 CG 螢幕座標（見 `openFlyout`）
+    var onFlyout: (XPFlyoutKind?, CGRect) -> Void = { _, _ in }
 
     /// 座標系：整個選單（= 視窗座標，原點左上）
     static let space = "xpStartMenu"
@@ -74,6 +77,14 @@ struct XPStartMenuView: View {
     private static let debugQuery: String? = {
         let args = CommandLine.arguments
         guard let i = args.firstIndex(of: "--xp-start-query"), args.indices.contains(i + 1) else { return nil }
+        return args[i + 1]
+    }()
+
+    /// 除錯：`--xp-open-flyout all|all-sub|folder` 每次開選單就自動飛出所有程式 /
+    /// 所有程式 + 第一個資料夾的子層 / 第一個已固定資料夾（不用滑鼠也能截層疊選單）
+    private static let debugFlyout: String? = {
+        let args = CommandLine.arguments
+        guard let i = args.firstIndex(of: "--xp-open-flyout"), args.indices.contains(i + 1) else { return nil }
         return args[i + 1]
     }()
 
@@ -582,6 +593,7 @@ struct XPStartMenuView: View {
             if model.openFolder != id { model.openFolder = id }
         }
         TTLog("XP flyout open \(kind) anchor=\(Int(anchor.minX)),\(Int(anchor.minY)),\(Int(anchor.width)),\(Int(anchor.height))")
+        onFlyout(kind, anchor)
     }
 
     private func closeFlyout() {
@@ -595,6 +607,7 @@ struct XPStartMenuView: View {
         guard let kind = presentedFlyout else { return }
         presentedFlyout = nil
         TTLog("XP flyout close \(kind)")
+        onFlyout(nil, .zero)
     }
 
     /// 每次開選單（控制器 `reset()` 會 +1 `focusToken`）：清掉上次的狀態、焦點回搜尋框
@@ -612,7 +625,15 @@ struct XPStartMenuView: View {
             if let q = Self.debugQuery { model.query = q }
         }
         // 等開場動畫與排版落定再記一次各列位置（待滑鼠驗收的腳本用）
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { logFrames() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+            logFrames()
+            switch Self.debugFlyout {
+            case "all", "all-sub": requestFlyout(.allPrograms)
+            case "folder":
+                if let folder = pinnedCells.lazy.compactMap(\.flyout).first { requestFlyout(folder) }
+            default: break
+            }
+        }
     }
 
     // MARK: - 座標
