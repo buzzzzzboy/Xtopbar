@@ -733,7 +733,7 @@ enum TTLayout {
     @MainActor static var barHeight: CGFloat { s(barBaseHeight) }
 
     /// 未缩放的条高（拖分隔线调大小时按它换算缩放比例）
-    @MainActor static var barBaseHeight: CGFloat { Preferences.shared.iconOnly ? 58 : 42 }
+    @MainActor static var barBaseHeight: CGFloat { XPValues.taskbarHeight }   // XP 版：固定 30pt
 
     /// 悬浮条一律胶囊，和里面的玻璃药丸同心
     @MainActor static var barCornerRadius: CGFloat { barHeight / 2 }

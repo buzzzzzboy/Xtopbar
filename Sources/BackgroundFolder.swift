@@ -74,8 +74,8 @@ final class BackgroundFolderController {
 
 
     /// 有没有要收的 App（没有就整个不显示）
-    var hasApps: Bool { !catalog.backgroundApps.isEmpty }
-    var isChipVisible: Bool { chip.isVisible }
+    var hasApps: Bool { false }   // XP 版：不建小方塊面板
+    var isChipVisible: Bool { false }
     var isOpen: Bool { popup.isVisible }
 
     /// 指针在小方块或网格上（条据此不自动收起）

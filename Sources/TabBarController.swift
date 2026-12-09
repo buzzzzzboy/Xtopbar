@@ -29,16 +29,11 @@ enum DockGeometry {
     /// 以前是 220：只剩一两个 App 时内容比 220 窄，内容靠左，右边就空出一截。
     static let minBarWidth: CGFloat = 48
 
+    /// XP 版：工作列貼滿可用區底邊、與可用區同寬（edge / width / inset 保留參數但不再影響；
+    /// 系統 Dock 常駐時 visibleFrame 已經讓出去，條自然停在 Dock 上方）
     static func barFrame(edge: DockEdge, visible: CGRect,
                          width: CGFloat, height: CGFloat, inset: CGFloat) -> CGRect {
-        let maxWidth = visible.width - 24
-        let w = max(minBarWidth, min(width, maxWidth)).rounded(.up)
-        // 原点取整：窗口落在半像素上整条内容都会发糊
-        let x = (visible.midX - w / 2).rounded()
-        let y = (edge == .top
-            ? visible.maxY - inset - height   // visibleFrame 已排除菜单栏，maxY 即菜单栏正下方
-            : visible.minY + inset).rounded()
-        return CGRect(x: x, y: y, width: w, height: height)
+        CGRect(x: visible.minX, y: visible.minY, width: visible.width, height: height)
     }
 
     /// 唤出区。
@@ -117,7 +112,7 @@ final class TabBarController: TabBarHost {
 
     /// 面板高度 / 距菜单栏间隙随界面缩放联动（计算属性，uiScale 变了下次 relayout 生效）
     private var barHeight: CGFloat { TTLayout.barHeight }
-    private var topInset: CGFloat { TTLayout.s(6) }
+    private var topInset: CGFloat { 0 }   // XP 版：條貼滿底邊，不留間隙
 
     private var isRevealed = false
     private var lastInteraction = Date.distantPast
@@ -739,7 +734,7 @@ final class TabBarController: TabBarHost {
         }
         diagnoseTabDrag()
         guard let screen = anchorScreen else { return }
-        for edge in DockEdge.allCases {
+        for edge in [DockEdge.bottom] {   // XP 版只停底部
             let bar = DockGeometry.barFrame(edge: edge, visible: screen.visibleFrame,
                                             width: catalog.preferredWidth, height: barHeight,
                                             inset: topInset)
@@ -750,12 +745,12 @@ final class TabBarController: TabBarHost {
             let menu = DockGeometry.popupFrame(size: StartMenuController.size, anchorX: bar.minX + 12,
                                                alignLeft: true, barFrame: bar,
                                                visible: screen.visibleFrame, gap: 8)
-            TTLog("  [\(edge.rawValue)] 條=\(bar) 喚出區=\(zone) 開始選單=\(menu) "
+            TTLog("  [\(edge.rawValue)] XP 條=\(bar)（期望與可用區 \(screen.visibleFrame) 同寬、y=\(screen.visibleFrame.minY)、高 \(barHeight)） 喚出區=\(zone) 開始選單=\(menu) "
                   + "向上彈=\(DockGeometry.opensUpward(barFrame: bar, visible: screen.visibleFrame))")
         }
         // 不挡窗口：一扇铺满可用区的窗口，两种停靠边下各会被挪成什么样
         let visibleCG = AvoidGeometry.cgRect(screen.visibleFrame)
-        for edge in DockEdge.allCases {
+        for edge in [DockEdge.bottom] {
             let bar = AvoidGeometry.cgRect(DockGeometry.barFrame(
                 edge: edge, visible: screen.visibleFrame, width: catalog.preferredWidth,
                 height: barHeight, inset: topInset))
@@ -1546,7 +1541,7 @@ final class TabBarController: TabBarHost {
         else { return }
         // preferredWidth 已经优先返回 SwiftUI 实测的内容宽度，
         // 这样左右两边的 12pt 内边距才真的对称，最右边的标签不会被圆角切掉。
-        var target = TabBarController.targetFrame(
+        let target = TabBarController.targetFrame(
             for: screen,
             edge: prefs.dockEdge,
             width: catalog.preferredWidth,
@@ -1554,13 +1549,8 @@ final class TabBarController: TabBarHost {
             inset: topInset
         )
         // 「擠滿時才合併」按条最多能多宽判断放不放得下（同 barFrame / leavingTail 的上限）
-        catalog.maxBarWidth = screen.visibleFrame.width - 24
-            - (folder.hasApps ? BackgroundFolderController.tailWidth * 2 : 0)
-        // 有「背景執行」资料夹：条照样居中，两边各让出一截尾巴的宽度，小方块才不会挤出屏幕
-        if folder.hasApps {
-            target = DockGeometry.leavingTail(bar: target, visible: screen.visibleFrame,
-                                              tail: BackgroundFolderController.tailWidth)
-        }
+        // XP 版：條與可用區同寬，不再讓出「背景執行」小方塊的尾巴
+        catalog.maxBarWidth = screen.visibleFrame.width
 
         if abs(target.width - currentWidth) > 0.5 || abs(target.height - panel.frame.height) > 0.5 {
             currentWidth = target.width
