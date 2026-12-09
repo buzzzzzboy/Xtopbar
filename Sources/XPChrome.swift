@@ -437,3 +437,132 @@ private struct XPSkew: GeometryEffect {
         return ProjectionTransform(CGAffineTransform(a: 1, b: 0, c: -t, d: 1, tx: t * size.height / 2, ty: 0))
     }
 }
+
+// MARK: - 提示框浮窗
+
+/// 懸停提示的浮窗：全 App 同時只有一個。指標停在某個東西上 `tooltipDelay` 秒才出現，
+/// 離開、按下或被別的浮窗（預覽、選單）取代時收掉。條只有 30pt 高，提示框得畫在條外的獨立視窗裡。
+/// 位置：指標在條（矮的浮窗）上 → 條上緣上方、水平從指標起；其他浮窗 → 指標下方（同 XP）
+@MainActor
+final class XPTooltipCenter {
+    static let shared = XPTooltipCenter()
+
+    private var panel: NSPanel?
+    private var pending: DispatchWorkItem?
+    private var owner: String?
+    /// 顯示期間盯著指標：條被收起 / 指標離開時 onHover 不一定收得到 false
+    private var watch: Timer?
+
+    /// 指標進來：重新計時（換了一個東西就先收掉舊的）
+    func schedule(_ id: String, text: String) {
+        pending?.cancel()
+        hidePanel()
+        owner = id
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated { self?.show(text) }
+        }
+        pending = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + XPValues.tooltipDelay, execute: work)
+    }
+
+    /// 指標離開 / 按下 / 不該再提示：只收自己那個（別人已經接手就不動）
+    func dismiss(_ id: String) {
+        guard owner == id else { return }
+        dismissAll()
+    }
+
+    func dismissAll() {
+        pending?.cancel()
+        pending = nil
+        owner = nil
+        hidePanel()
+    }
+
+    private func show(_ text: String) {
+        pending = nil
+        let mouse = NSEvent.mouseLocation
+        guard let anchor = NSApp.windows.first(where: {
+            $0 is FloatingPanel && $0.isVisible && $0.frame.contains(mouse)
+        }) else {
+            owner = nil
+            return
+        }
+        let panel = self.panel ?? makePanel()
+        self.panel = panel
+        // 右下多留 3pt 給 XPTooltip 自己畫的陰影
+        let host = NSHostingView(rootView: XPTooltip(text: text).padding(.trailing, 3).padding(.bottom, 3))
+        let size = host.fittingSize
+        host.frame = NSRect(origin: .zero, size: size)
+        panel.contentView = host
+
+        let screen = (anchor.screen ?? NSScreen.main)?.frame ?? anchor.frame
+        let gap = XPValues.tooltipGap
+        var origin = anchor.frame.height <= 60
+            ? NSPoint(x: mouse.x, y: anchor.frame.maxY + gap)
+            : NSPoint(x: mouse.x, y: mouse.y - XPValues.tooltipCursorOffset - size.height)
+        origin.x = max(screen.minX, min(origin.x, screen.maxX - size.width))
+        origin.y = max(screen.minY, min(origin.y, screen.maxY - size.height))
+        panel.setFrame(NSRect(origin: origin, size: size), display: true)
+        panel.orderFrontRegardless()
+
+        watch?.invalidate()
+        watch = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self, weak anchor] _ in
+            MainActor.assumeIsolated {
+                guard let anchor, anchor.isVisible, anchor.frame.contains(NSEvent.mouseLocation) else {
+                    self?.dismissAll()
+                    return
+                }
+            }
+        }
+    }
+
+    private func hidePanel() {
+        watch?.invalidate()
+        watch = nil
+        panel?.orderOut(nil)
+    }
+
+    private func makePanel() -> NSPanel {
+        let p = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
+                        backing: .buffered, defer: true)
+        p.isOpaque = false
+        p.backgroundColor = .clear
+        p.hasShadow = false
+        p.ignoresMouseEvents = true
+        p.isReleasedWhenClosed = false
+        // 蓋過條、預覽（.statusBar）
+        p.level = .popUpMenu
+        p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        return p
+    }
+}
+
+/// 掛 XP 黃色提示框：指標停 `tooltipDelay` 秒出現；`enabled` 變 false（按下、預覽 / 選單開著、拖曳中）就收掉，
+/// 要再看到得重新指進來（同 XP：按過之後不會自己再冒出來）
+private struct XPTooltipModifier: ViewModifier {
+    let text: String?
+    let id: String
+    let enabled: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .onHover { inside in
+                if inside, enabled, let text, !text.isEmpty {
+                    XPTooltipCenter.shared.schedule(id, text: text)
+                } else {
+                    XPTooltipCenter.shared.dismiss(id)
+                }
+            }
+            .onChange(of: enabled) { _, on in
+                if !on { XPTooltipCenter.shared.dismiss(id) }
+            }
+            .onDisappear { XPTooltipCenter.shared.dismiss(id) }
+    }
+}
+
+extension View {
+    /// XP 黃色提示框（不用系統 `.help`）。`id` 用來分辨是誰的提示，同命中區域 id 即可
+    func xpTooltip(_ text: String?, id: String, enabled: Bool = true) -> some View {
+        modifier(XPTooltipModifier(text: text, id: id, enabled: enabled))
+    }
+}

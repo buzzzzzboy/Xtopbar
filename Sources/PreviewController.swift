@@ -654,6 +654,8 @@ final class PreviewController {
 
     /// 点击缩略图回调
     var onSelectWindow: ((pid_t, WindowInfo) -> Void)?
+    /// 显示的是哪个按钮的预览变了（收起 = nil）：XP 的群组按钮据此画按下
+    var onShownChange: ((String?) -> Void)?
 
     init() {
         panel = FloatingPanel(contentRect: NSRect(x: 0, y: 0, width: 420, height: 170))
@@ -950,6 +952,7 @@ final class PreviewController {
         model.items = items
 
         present(anchorInScreen: anchorInScreen, mainPanelFrame: mainPanelFrame)
+        onShownChange?(entry.id)
 
         // 多窗口但没辅助功能权限时，点击只能把 App 拉到前台 —— 无法指定具体窗口，
         // 表现出来就是"点哪个都回到第一个窗口"。这里明说一句，别让用户以为是坏的。
@@ -983,6 +986,7 @@ final class PreviewController {
 
     func hide() {
         guard panel.isVisible else { return }
+        onShownChange?(nil)
         token &+= 1
         currentPID = nil
         currentWindows = []
@@ -1007,6 +1011,7 @@ final class PreviewController {
 
     /// 立刻收掉、不播动画（条被拆掉时用：淡出回调里 self 已经没了，面板会留在屏上）
     func close() {
+        onShownChange?(nil)
         token &+= 1
         currentPID = nil
         currentWindows = []

@@ -668,5 +668,12 @@ do {
     check(a == b && c.merged.count - a.merged.count <= 1, "fitIsStableAtBoundary")
 }
 
+// XPFlash：工作列按鈕「需要注意」閃 7 次（每相位 0.53s），閃完停在橘色
+check(XPFlash.isOrange(elapsed: 0), "flashStartsOrange")
+check(!XPFlash.isOrange(elapsed: 0.6), "flashSecondPhaseNormal")
+check(XPFlash.isOrange(elapsed: 1.1), "flashThirdPhaseOrange")
+check(!XPFlash.isOrange(elapsed: 7.0), "flashLastNormalPhase")
+check(XPFlash.isOrange(elapsed: 7.5) && XPFlash.isOrange(elapsed: 100), "flashEndsSteadyOrange")
+
 if failures > 0 { print("\(failures) FAILED"); exit(1) }
 print("ALL PASS")

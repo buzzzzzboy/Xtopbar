@@ -76,9 +76,22 @@ enum XPFont {
             ?? .systemFont(ofSize: size, weight: bold ? .bold : .regular)
         // 要的是實際挑得到的字型，不能用 withSymbolicTraits：家族沒有粗體時（儷細宋只有一種字重）
         // 它回傳 NULL，Swift 卻當成非 optional，CoreText 建字型時直接當掉。沒有粗體就用原字重
-        guard let chinese = fm.font(withFamily: chineseFamily, traits: traits, weight: 5, size: size)
-                ?? fm.font(withFamily: chineseFamily, traits: [], weight: 5, size: size) else { return base }
+        guard let chinese = chineseFont(size: size, bold: bold) else { return base }
         let descriptor = base.fontDescriptor.addingAttributes([.cascadeList: [chinese.fontDescriptor]])
         return NSFont(descriptor: descriptor, size: size) ?? base
+    }
+
+    /// 中文那段：要粗體但挑到的家族沒有粗體字面（儷細宋只有一種字重）時改用蘋方中粗，
+    /// 「開始」、預設選單項才看得出粗
+    private static func chineseFont(size: CGFloat, bold: Bool) -> NSFont? {
+        let fm = NSFontManager.shared
+        if bold {
+            if let font = fm.font(withFamily: chineseFamily, traits: .boldFontMask, weight: 9, size: size),
+               fm.traits(of: font).contains(.boldFontMask) {
+                return font
+            }
+            if let font = NSFont(name: XPValues.chineseBoldFallbackFont, size: size) { return font }
+        }
+        return fm.font(withFamily: chineseFamily, traits: [], weight: 5, size: size)
     }
 }

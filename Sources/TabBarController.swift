@@ -100,7 +100,7 @@ final class TabBarController: TabBarHost {
     private let catalog: AppCatalog
     private let prefs: Preferences
     private let panel: FloatingPanel
-    private var hostingView: FirstMouseHostingView<TabBarView>?
+    private var hostingView: FirstMouseHostingView<XPTaskbarView>?
     private var cancellables = Set<AnyCancellable>()
     private var currentWidth: CGFloat = 0
 
@@ -208,7 +208,7 @@ final class TabBarController: TabBarHost {
         // 边缘交给玻璃材质，不叠系统窗口阴影（会在条外围显出一圈深色外框）
         panel.hasShadow = false
 
-        let view = TabBarView(
+        let view = XPTaskbarView(
             catalog: catalog,
             prefs: prefs,
             onHoverChange: { [weak self] hovering in
@@ -284,6 +284,11 @@ final class TabBarController: TabBarHost {
             self?.previewWork?.cancel()
             self?.hoveredEntry = nil
             self?.hoverEndTime = Date()
+        }
+
+        preview.onShownChange = { [weak self] id in
+            guard let self, self.catalog.previewEntryID != id else { return }
+            self.catalog.previewEntryID = id
         }
 
         preview.onSelectWindow = { [weak self] pid, win in

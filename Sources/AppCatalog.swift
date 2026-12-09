@@ -114,6 +114,10 @@ final class AppCatalog: ObservableObject {
     @Published private(set) var groups: [AppGroup] = []
     @Published private(set) var activePID: pid_t = -1
     @Published private(set) var attentionTabIDs: Set<String> = []
+    /// XP 版閃爍的起點：按鈕 id 第一次進 `attentionTabIDs` 的時刻，離開時刪掉；
+    /// 一直留在裡面的不更新（每輪 refresh 都重設的話，閃爍會一直從頭來、永遠停不到穩定橘色）。
+    /// 不發布：一定比 `attentionTabIDs` 先寫好，畫面跟著那個重畫時讀到的就是新的
+    private(set) var attentionStart: [String: Date] = [:]
     /// 「背景執行」资料夹：在跑、但一扇窗口都没有的 App（「只顯示有視窗的 App」关着时才有）。
     /// 不上条，收进跟在条尾巴后面的小资料夹（见 BackgroundFolderController）
     @Published private(set) var backgroundApps: [AppEntry] = []
@@ -147,6 +151,9 @@ final class AppCatalog: ObservableObject {
     @Published var startMenuOpen = false
     /// 标签右键菜单开着：标签的悬停提示先收起来，不然会叠在菜单上
     @Published var tabMenuOpen = false
+    /// 正顯示著哪顆按鈕的預覽（沒顯示 = nil，控制器按預覽面板回填）。
+    /// XP：群組按鈕在自己的預覽開著時畫按下；預覽開著時不彈黃色提示框
+    @Published var previewEntryID: String?
 
     /// 布局变化回调（由面板控制器消费，用于重新居中 / 调宽）
     var onLayoutNeeded: (@MainActor () -> Void)?
@@ -566,7 +573,7 @@ final class AppCatalog: ObservableObject {
             + "|bg:" + newBackground.map { "\($0.id)#\($0.pid)" }.joined(separator: ",")
 
         guard signature != lastSignature else {
-            if attentionTabs != attentionTabIDs { attentionTabIDs = attentionTabs }
+            setAttentionTabs(attentionTabs)
             return
         }
         lastSignature = signature
@@ -576,7 +583,7 @@ final class AppCatalog: ObservableObject {
         groups = newGroups
         if newBackground != backgroundApps { backgroundApps = newBackground }
         activePID = frontPID
-        if attentionTabs != attentionTabIDs { attentionTabIDs = attentionTabs }
+        setAttentionTabs(attentionTabs)
         // 不经过悬浮条换的前台（点 Dock / 系统 ⌘Tab）也记进「最近使用」
         noteActive(frontPID)
 
@@ -605,7 +612,7 @@ final class AppCatalog: ObservableObject {
     private static let dragThreshold: CGFloat = 4
 
     /// 鼠标按住标签中（按下还没抬起 / 正在拖）：控制器据此暂停自动隐藏
-    var isPressing: Bool { pressedEntry != nil || resizeStart != nil }
+    var isPressing: Bool { pressedEntry != nil || resizeStart != nil || pressedTabID == Self.webSearchButtonID }
 
     /// 按住（还没拖）的标签 id：Liquid Glass 主题的药丸跟过去、变成放大镜
     @Published private(set) var pressedTabID: String?
@@ -654,6 +661,8 @@ final class AppCatalog: ObservableObject {
             return true
         }
         if let rect = tabFrames[Self.webSearchButtonID], rect.contains(point) {
+            // XP：快速啟動列尾的搜尋鈕按住時畫凹下，放開（handleRelease / cancelPress）清掉
+            setPressedTab(Self.webSearchButtonID)
             host?.toggleWebSearch()
             return true
         }
@@ -745,9 +754,12 @@ final class AppCatalog: ObservableObject {
     }
 
     private func entry(at point: NSPoint) -> AppEntry? {
+        // XP：按鈕區捲動時，捲出可視區的按鈕命中區域會疊到快速啟動 / 通知區上，只認可視區裡的
+        let area = tabFrames[Self.xpButtonAreaID]
         for group in groups {
             for entry in group.entries {
-                if let rect = tabFrames[entry.id], rect.contains(point) { return entry }
+                if let rect = tabFrames[entry.id], rect.contains(point),
+                   entry.isQuickLaunch || area?.contains(point) != false { return entry }
             }
         }
         return nil
@@ -1384,6 +1396,8 @@ extension AppCatalog {
     /// 快速啟動項的 id 前綴：同一個 App 固定了又在跑時，快速啟動圖示和按鈕區的按鈕各有一個
     /// 命中區域（`tabFrames` 的 key），不能撞
     nonisolated static let quickLaunchPrefix = "ql:"
+    /// 按鈕區可視範圍（捲動的那段）在命中區域表裡的保留 id：只拿來夾按鈕的命中，本身不可點
+    nonisolated static let xpButtonAreaID = "__xp_buttons__"
 
     /// 快速啟動項：只當捷徑，不帶執行狀態（pid 0、isRunning false）——
     /// 在跑的固定 App 另外以視窗按鈕出現在按鈕區，提醒 / 預覽 / 前台高亮都歸那邊。
@@ -1443,6 +1457,27 @@ extension AppCatalog {
         }
     }
 
+    // MARK: 需要注意的閃爍起點
+
+    /// 換一份需要注意的按鈕：先維護 `attentionStart` 再發布 `attentionTabIDs`
+    func setAttentionTabs(_ tabs: Set<String>) {
+        let next = Self.nextAttentionStart(attentionStart, ids: tabs, now: Date())
+        if next != attentionStart {
+            for (id, t) in next where attentionStart[id] == nil { TTLog("attentionStart \(id) 起點 \(t.timeIntervalSince1970)") }
+            for id in attentionStart.keys where next[id] == nil { TTLog("attentionStart \(id) 清除") }
+            attentionStart = next
+        }
+        if tabs != attentionTabIDs { attentionTabIDs = tabs }
+    }
+
+    /// 新進來的記現在、還在的保留原時間、離開的刪掉（純函數，`--test-pins` 驗）
+    nonisolated static func nextAttentionStart(_ previous: [String: Date], ids: Set<String>,
+                                               now: Date) -> [String: Date] {
+        var next: [String: Date] = [:]
+        for id in ids { next[id] = previous[id] ?? now }
+        return next
+    }
+
     /// 按鈕區可用寬（未縮放的 pt）= 條上限寬 − 開始鈕 − 快速啟動列 − 快速啟動後面的小工具 − 通知區 − 條兩端
     func xpAvailableWidth(quickLaunchCount: Int, hasBackground: Bool) -> CGFloat {
         let scale = max(TTLayout.scale, 0.1)
@@ -1451,9 +1486,10 @@ extension AppCatalog {
             - xpTrayWidth(hasBackground: hasBackground) - XPValues.barSidePadding
     }
 
-    /// 快速啟動列寬（未縮放）= 項數 × 格寬 + 尾端網頁搜尋鈕一格（設定關掉搜尋鈕就不算）
+    /// 快速啟動列寬（未縮放）= 項數 × 格寬 + 尾端網頁搜尋鈕一格（設定關掉搜尋鈕就不算）+ 左右留白
+    /// （左右留白一律算：沒有快速啟動項時就是開始鈕和按鈕區之間的縫）
     nonisolated static func xpQuickLaunchWidth(itemCount: Int, webSearch: Bool) -> CGFloat {
-        CGFloat(itemCount + (webSearch ? 1 : 0)) * XPValues.quickLaunchCellWidth
+        CGFloat(itemCount + (webSearch ? 1 : 0)) * XPValues.quickLaunchCellWidth + XPValues.quickLaunchPadding * 2
     }
 
     static func xpQuickLaunchWidth(itemCount: Int) -> CGFloat {
@@ -1487,6 +1523,49 @@ extension AppCatalog {
         let font = NSFont(name: XPValues.latinFontFamily, size: XPValues.uiFontSize)
             ?? .systemFont(ofSize: XPValues.uiFontSize)
         return ceil(("下午 00:00" as NSString).size(withAttributes: [.font: font]).width)
+    }
+
+    /// 調試自檢（`--test-pins`）：閃爍起點在需要注意期間不被 refresh 重設
+    func diagnoseXPAttention() {
+        // 1. 純函數
+        let t0 = Date(timeIntervalSince1970: 1_000_000), t1 = t0.addingTimeInterval(1), t2 = t0.addingTimeInterval(2)
+        let a = Self.nextAttentionStart([:], ids: ["A"], now: t0)
+        let b = Self.nextAttentionStart(a, ids: ["A", "B"], now: t1)
+        let c = Self.nextAttentionStart(b, ids: ["B"], now: t2)
+        let pureOK = b["A"] == t0 && b["B"] == t1 && c["A"] == nil && c["B"] == t1
+        TTLog("自檢 XP 閃爍：nextAttentionStart 新進記時、留著不變、離開刪除 → \(pureOK ? "PASS" : "FAIL")")
+
+        // 2. 實際走 refresh：借一個在跑、不在前台的按鈕當「需要注意」，連續兩次 refresh 起點不變，解除後刪掉
+        let front = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? -1
+        guard let target = groups.first(where: { $0.category == .other })?.entries
+                .first(where: { $0.pid > 0 && $0.pid != front }) else {
+            TTLog("  flashStartIsKeptWhileAttentionPersists：按鈕區沒有不在前台的 App → SKIP")
+            return
+        }
+        let saved = attentionPIDs
+        updateAttention(saved.union([target.pid]))
+        guard let id = attentionTabIDs.first(where: { id in
+            groups.flatMap(\.entries).contains { $0.id == id && $0.pid == target.pid }
+        }), let first = attentionStart[id] else {
+            TTLog("  flashStartIsKeptWhileAttentionPersists：\(target.appID) 沒進 attentionTabIDs → FAIL")
+            updateAttention(saved)
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+            guard let self else { return }
+            self.lastSignature = ""
+            self.refresh()
+            let second = self.attentionStart[id]
+            self.refresh()
+            let third = self.attentionStart[id]
+            let kept = second == first && third == first && self.attentionTabIDs.contains(id)
+            TTLog("  flashStartIsKeptWhileAttentionPersists \(id)：起點 \(first.timeIntervalSince1970)，"
+                  + "兩次 refresh 後 \(second?.timeIntervalSince1970 ?? -1) / \(third?.timeIntervalSince1970 ?? -1)"
+                  + " → \(kept ? "PASS" : "FAIL")")
+            self.updateAttention(saved)
+            let cleared = self.attentionStart[id] == nil && !self.attentionTabIDs.contains(id)
+            TTLog("  flashStartClearedWhenAttentionEnds \(id) → \(cleared ? "PASS" : "FAIL")")
+        }
     }
 
     /// 調試自檢（`--test-pins`）：XP 分組的三件事寫進日誌

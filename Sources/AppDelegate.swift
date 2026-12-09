@@ -155,6 +155,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [catalog] in
                 catalog.diagnoseXPGrouping()
             }
+            // XP 閃爍起點：借一個按鈕當「需要注意」走兩次 refresh，看起點有沒有被重設
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) { [catalog] in
+                catalog.diagnoseXPAttention()
+            }
         }
 
         // 调试用：`--xp-gallery` 开一个窗口把 XP 共用元件的每个状态并排画出来，截图对照设计附录

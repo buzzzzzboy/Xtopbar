@@ -30,6 +30,8 @@ enum XPValues {
     /// 繁中 XP 的介面字是新細明體；Tahoma 沒有中文字形，不指定的話 CoreText 會退回蘋方（Mac 味重）
     static let chineseFontCandidates = ["PMingLiU", "新細明體", "LiSong Pro"]
     static let chineseFontLastResort = "PingFang TC"
+    /// 中文家族沒有粗體字面時，粗體中文改用這個（PostScript 名）
+    static let chineseBoldFallbackFont = "PingFangTC-Semibold"
 
     /// 依序挑第一個裝了的中文字型家族；都沒有才用蘋方
     static func chineseFontFamily(installed: Set<String>) -> String {
@@ -83,6 +85,13 @@ enum XPValues {
     static let taskButtonSunkenLeft: Tint = ("#000000", 0.7)
     /// 需要注意（橘）：上 → 下，白字；hover 再亮一階（用 `hoverBrighten`）
     static let taskButtonAttentionStops: Stops = [("#FBB04C", 0), ("#E8851C", 1)]  // ≈ 待截圖校正
+    /// 凹下的四周暗暈半徑（附錄 `0 0 1px 1px`）
+    static let taskButtonSunkenRadius: CGFloat = 1.5
+    /// 群組按鈕：數字與名稱的間距、最右白色 ▾ 的大小與右邊距（附錄未給）
+    static let groupCountSpacing: CGFloat = 4
+    static let groupArrowSize = CGSize(width: 7, height: 4)
+    static let groupArrowTrailing: CGFloat = 6
+    static let taskButtonTextTrailing: CGFloat = 4      // 附錄未給：文字右邊留白
 
     // MARK: - 開始鈕
 
@@ -97,6 +106,13 @@ enum XPValues {
     static let startLabelSkewDegrees: Double = 11       // 設計文件「字型」：仿射斜切 10–12°
     static let startLogoSize: CGFloat = 20              // ≈ 待截圖校正（19–20）
     static let startLogoLeading: CGFloat = 7            // ≈ 待截圖校正（6–8）
+    static let startLogoSpacing: CGFloat = 4            // 附錄未給：logo 與「開始」的間距
+    /// 右緣深綠陰影（附錄只寫「右緣深綠陰影」）
+    static let startButtonShadow: Tint = ("#0E3B0E", 0.6)  // 附錄未給
+    static let startButtonShadowRadius: CGFloat = 1.5   // 附錄未給
+    static let startButtonShadowOffset: CGFloat = 1     // 附錄未給
+    /// 開始鈕的懸停提示（繁中 XP 原文）
+    static let startTooltip = "按一下這裡開始"
     /// hover 提亮（5–10%）；開始鈕與注意狀態 hover 共用
     static let hoverBrighten: Double = 0.08             // ≈ 待截圖校正
     /// 按下 ≈ 85% 亮度
@@ -111,6 +127,8 @@ enum XPValues {
     static let quickLaunchHoverFill: Tint = ("#FFFFFF", 0.18)  // ≈ 待截圖校正（.15~.2）
     static let quickLaunchHoverBorder = "#6BA3F5"       // ≈ 待截圖校正
     static let quickLaunchPressedFill = "#1C4FB5"       // ≈ 待截圖校正，內陰影同工作列按鈕凹下
+    /// 快速啟動列左右留白（附錄未給；開始鈕和第一格、最後一格和按鈕區之間的縫）
+    static let quickLaunchPadding: CGFloat = 4
 
     // MARK: - 通知區
 
@@ -245,6 +263,9 @@ enum XPValues {
     static let tooltipPaddingH: CGFloat = 4
     static let tooltipShadow: Tint = ("#000000", 0.3)   // 附錄只寫「陰影」
     static let tooltipDelay: Double = 0.5
+    /// 提示框離條上緣（條上方）或指標下方（其他浮窗）的距離（附錄未給）
+    static let tooltipGap: CGFloat = 2
+    static let tooltipCursorOffset: CGFloat = 20
 
     static let textFieldFill = "#FFFFFF"
     static let textFieldBorder = "#7F9DB9"
