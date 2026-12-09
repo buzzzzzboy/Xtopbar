@@ -4,7 +4,8 @@ cd "$(dirname "$0")"
 
 NAME="Xtopbar"
 SDK="$(xcrun --sdk macosx --show-sdk-path)"
-APP="$(pwd)/${NAME}.app"
+# XP 版：产物名带 XP，执行档名仍是 Xtopbar
+APP="$(pwd)/${NAME} XP.app"
 MIN_OS="26.0"
 
 # 固定签名身份：目标目录固定 + 签名不变 → 屏幕录制/辅助功能授权不会被重置
@@ -102,7 +103,7 @@ security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN" 2>/dev/null || true
 echo "→ codesign（固定身份）"
 # 用哈希而不是名字指定身份：同名证书有多张时也不会签错
 codesign --force --sign "${EXPECTED_CERT_SHA1}" --keychain "$KEYCHAIN" \
-  --identifier com.buzzzzzboy.xtopbar "$APP"
+  --identifier com.buzzzzzboy.xtopbar.xp "$APP"
 codesign --verify --strict "$APP"
 
 # 最后一道检查：designated requirement 里的证书哈希必须是钉死的那张

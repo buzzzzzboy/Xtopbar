@@ -586,7 +586,17 @@ final class Preferences: ObservableObject {
         }
     }
 
+    /// XP 版用獨立偏好域；第一次啟動從主版域複製（只複製一次、已有的 key 不覆蓋、跳過狀態類 key）
+    private static func seedFromMainEdition(_ d: UserDefaults) {
+        guard !d.bool(forKey: XPDefaults.seededFlag) else { return }
+        d.set(true, forKey: XPDefaults.seededFlag)
+        guard let src = d.persistentDomain(forName: XPDefaults.sourceDomain) else { return }
+        let existing = Set(d.dictionaryRepresentation().keys)
+        for (key, value) in XPDefaults.seed(from: src, existing: existing) { d.set(value, forKey: key) }
+    }
+
     private init() {
+        Self.seedFromMainEdition(d)
         // 停靠边默认从顶部改成了底部。老用户没动过这个设置时偏好里没有这个 key，
         // 不补一下更新后条会自己跑到底部 —— 用 TopTab 迁移标记认老用户（第一次启动就会写）
         // 开始按钮同理：默认从关改成开，老用户没动过的保持关
@@ -628,6 +638,7 @@ final class Preferences: ObservableObject {
         if d.object(forKey: Key.autoCheckUpdates) != nil { autoCheckUpdates = d.bool(forKey: Key.autoCheckUpdates) }
         ignoredVersion = d.string(forKey: Key.ignoredVersion) ?? ""
         if let raw = d.string(forKey: Key.dockEdge), let e = DockEdge(rawValue: raw) { dockEdge = e }
+        dockEdge = .bottom   // XP 版：固定在底部
         if let pins = Self.load(Key.dockPins, from: d) { dockPins = pins }
         if let pins = Self.load(Key.startPins, from: d) { startPins = pins }
         if let data = d.data(forKey: Key.startFolders),
@@ -658,6 +669,7 @@ final class Preferences: ObservableObject {
         if let list = d.stringArray(forKey: Key.startOrder) { startOrder = list }
         if let list = d.stringArray(forKey: Key.runningOrder) { runningOrder = list }
         if d.object(forKey: Key.iconOnly) != nil { iconOnly = d.bool(forKey: Key.iconOnly) }
+        iconOnly = false   // XP 版：不用純圖示模式
         if let raw = d.string(forKey: Key.taskbarGrouping), let v = TaskbarGrouping(rawValue: raw) { taskbarGrouping = v }
         if let map = d.dictionary(forKey: Key.groupingOverrides) as? [String: String] {
             groupingOverrides = map.compactMapValues { TaskbarGrouping(rawValue: $0) }.filter { $0.value != .whenFull }

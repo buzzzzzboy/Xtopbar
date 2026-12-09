@@ -610,5 +610,18 @@ do {
     check(delivered == 0, "multitouchOrdinaryUseDropped")
 }
 
+// seedCopiesMissingKeys
+do {
+    let r = XPDefaults.seed(from: ["dockPins": Data([1]), "uiScale": 1.1], existing: ["uiScale"])
+    check(r.keys.sorted() == ["dockPins"], "seedCopiesMissingKeys")
+}
+// seedSkipsStateKeys
+do {
+    let r = XPDefaults.seed(from: ["ignoredVersion": "2.19.0", "hideSystemDock": true,
+                                   "hasSavedSystemDock": true, "dockEdge": "top", "previewMode": "all"],
+                            existing: [])
+    check(r.keys.sorted() == ["previewMode"], "seedSkipsStateKeys")
+}
+
 if failures > 0 { print("\(failures) FAILED"); exit(1) }
 print("ALL PASS")

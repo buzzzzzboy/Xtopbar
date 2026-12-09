@@ -5,15 +5,15 @@
 	<key>CFBundleAllowMixedLocalizations</key>
 	<true/>
 	<key>CFBundleDisplayName</key>
-	<string>Xtopbar</string>
+	<string>Xtopbar XP</string>
 	<key>CFBundleExecutable</key>
 	<string>Xtopbar</string>
 	<key>CFBundleIconFile</key>
 	<string>Xtopbar</string>
 	<key>CFBundleIdentifier</key>
-	<string>com.buzzzzzboy.xtopbar</string>
+	<string>com.buzzzzzboy.xtopbar.xp</string>
 	<key>CFBundleName</key>
-	<string>Xtopbar</string>
+	<string>Xtopbar XP</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>

@@ -67,11 +67,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         add(to: menu, title: "設定…", action: #selector(openSettings), key: ",")
 
         // 有新版就把标题换成醒目的一行，点了直接弹更新框
-        if case .available(let release) = Updater.shared.phase {
-            add(to: menu, title: "有新版本 v\(release.version) →", action: #selector(checkUpdate))
-        } else {
-            add(to: menu, title: "檢查更新…", action: #selector(checkUpdate))
-        }
+        // XP 版：不放「檢查更新」（更新已關）
 
         menu.addItem(.separator())
 

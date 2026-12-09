@@ -167,11 +167,15 @@ final class Updater: ObservableObject {
 
     // MARK: - 检查
 
+    /// XP 版不做在线更新
+    private static let xpDisabled = true
+
     /// 自动检查：启动后一次，之后常驻期间每小时一次，睡眠唤醒后再补一次。
     /// Xtopbar 是常驻 App，一开就是好几天 —— 只在启动时检查的话，
     /// GitHub 上发了新版要等下次重启才会知道。
     /// 每次触发时才读开关，所以设置里关掉「自动检查」立即生效，不用重建计时器。
     func startAutomaticChecks(initialDelay: TimeInterval = 3) {
+        guard !Self.xpDisabled else { return }   // XP 版：關掉更新檢查（更新來源是主版的 Release）
         guard periodicTimer == nil else { return }
 
         DispatchQueue.main.asyncAfter(deadline: .now() + initialDelay) { [weak self] in
@@ -202,6 +206,7 @@ final class Updater: ObservableObject {
 
     /// 菜单里点「检查更新…」：有新版本就直接弹更新框，没有就明确告诉用户
     func checkInteractively() {
+        guard !Self.xpDisabled else { return }   // XP 版：關掉更新檢查
         if case .available(let release) = phase {
             presentUpdateAlert(release)
             return

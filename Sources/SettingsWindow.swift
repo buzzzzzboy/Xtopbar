@@ -489,7 +489,7 @@ struct SettingsView: View {
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
 
-            updateRow
+            // XP 版：不顯示更新列（updateRow 保留不刪，減少合併衝突）
         }
     }
 
