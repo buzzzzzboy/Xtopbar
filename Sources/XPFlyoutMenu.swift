@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 /// XP 層疊選單：開始選單的「所有程式」與已固定資料夾往右飛出的平面選單。
@@ -52,6 +53,8 @@ final class XPFlyoutMenu {
     init(library: AppLibrary, prefs: Preferences) {
         self.library = library
         self.prefs = prefs
+        // 「所有程式」一次列 100 多個 App：圖示在背景先畫好，第一次開不卡主執行緒
+        XPMenuIcons.shared.follow(library)
     }
 
     var isOpen: Bool { !levels.isEmpty }
@@ -153,6 +156,11 @@ final class XPFlyoutMenu {
 
         // 開啟淡入 0.15s（XP 版唯一的動畫，與右鍵選單共用）
         panel.xpFadeIn()
+        // 除錯：主執行緒多久後才回來（畫 100 多個圖示卡住時這裡會晚到，驗收看這行）
+        let opened = Date()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+            TTLog("XP flyout responsive depth=\(depth) after \(Int(Date().timeIntervalSince(opened) * 1000))ms")
+        }
         TTLog("XP flyout panel open depth=\(depth) \(kind) items=\(items.count) columns=\(columns.count) "
               + "rows=\(rows) colWidth=\(Int(width)) frame=\(Int(origin.x)),\(Int(origin.y)),"
               + "\(Int(size.width)),\(Int(size.height)) area=\(Int(area.minX)),\(Int(area.minY)),"
@@ -294,8 +302,9 @@ final class XPFlyoutMenu {
         }
     }
 
+    /// App 列的圖示由 `XPMenuIcons` 在畫的時候查（背景還沒畫好的先用佔位圖，畫好自動換上）
     private func appItem(_ app: LibraryApp) -> XPFlyoutItem {
-        XPFlyoutItem(kind: .app(app), title: app.name, icon: library.icon(for: app.url))
+        XPFlyoutItem(kind: .app(app), title: app.name, icon: XPMenuIcons.placeholder)
     }
 
     /// 所有 App，照主版開始選單「所有應用」的排序設定（名稱 / 最近加入 / 最近更新）
@@ -371,7 +380,13 @@ struct XPFlyoutItem {
 
     let kind: Kind
     let title: String
+    /// 資料夾 / 空列的圖示；App 列畫的時候改查 `XPMenuIcons`（見 `icon(in:)`）
     let icon: NSImage
+
+    @MainActor func icon(in icons: XPMenuIcons) -> NSImage {
+        if case .app(let app) = kind { return icons.icon(for: app.url) }
+        return icon
+    }
 
     var isFolder: Bool {
         if case .folder = kind { return true }
@@ -430,6 +445,8 @@ final class XPFlyoutModel: ObservableObject {
 /// 一層的畫面：XP 平面選單底板，裡面一欄一欄的 `XPMenuRow`，欄間 1px 灰線
 struct XPFlyoutView: View {
     @ObservedObject var model: XPFlyoutModel
+    /// 背景畫好一批圖示就重畫一次（佔位圖換成真的）
+    @ObservedObject var icons = XPMenuIcons.shared
     /// 選單本身的大小（不含右下陰影那一圈）
     let size: CGSize
 
@@ -445,7 +462,7 @@ struct XPFlyoutView: View {
                     VStack(spacing: 0) {
                         ForEach(range, id: \.self) { i in
                             let item = model.items[i]
-                            XPMenuRow(title: item.title, icon: item.icon, selected: model.isLit(i),
+                            XPMenuRow(title: item.title, icon: item.icon(in: icons), selected: model.isLit(i),
                                       enabled: item.enabled, hasSubmenu: item.isFolder)
                                 .frame(width: model.columnWidth, height: model.rowHeight)
                         }
@@ -485,4 +502,75 @@ private final class XPFlyoutTracker: NSView {
     override func mouseMoved(with event: NSEvent) { report(event) }
     override func mouseEntered(with event: NSEvent) { report(event) }
     override func mouseExited(with event: NSEvent) { onMove?(nil) }
+}
+
+/// 層疊選單的 App 圖示：在背景執行緒把 `NSWorkspace` 的圖示畫成 16pt（@2x）的小點陣圖存起來。
+/// 「所有程式」第一次開要一次畫 100 多個 icns，在主執行緒同步載會卡約 2 秒（I8）；
+/// 這裡 App 清單一掃完就開始預熱，還沒畫好的列先放通用 App 圖示，畫好一批就換上（`version` 變了就重畫）
+@MainActor
+final class XPMenuIcons: ObservableObject {
+    static let shared = XPMenuIcons()
+
+    /// 還沒畫好時的佔位圖（通用 App 圖示，啟動時畫一次）
+    static let placeholder: NSImage = {
+        let icon = NSWorkspace.shared.icon(for: .application)
+        return render(icon).map { NSImage(cgImage: $0, size: pointSize) } ?? icon
+    }()
+
+    @Published private(set) var version = 0
+    private var cache: [String: NSImage] = [:]
+    private var loading = Set<String>()
+    private var observer: AnyCancellable?
+
+    private static let pointSize = NSSize(width: XPValues.menuIconSize, height: XPValues.menuIconSize)
+    /// 畫成幾 px：2 倍點（Retina）
+    nonisolated private static let pixels = Int(XPValues.menuIconSize * 2)
+
+    func icon(for url: URL) -> NSImage { cache[url.path] ?? Self.placeholder }
+
+    /// App 清單一變（掃描完成）就在背景畫好所有圖示
+    func follow(_ library: AppLibrary) {
+        guard observer == nil else { return }
+        observer = library.$apps
+            .receive(on: RunLoop.main)
+            .sink { [weak self] apps in self?.prewarm(apps.map(\.url)) }
+    }
+
+    func prewarm(_ urls: [URL]) {
+        let todo = urls.filter { cache[$0.path] == nil && !loading.contains($0.path) }
+        guard !todo.isEmpty else { return }
+        todo.forEach { loading.insert($0.path) }
+        let started = Date()
+        Task.detached(priority: .userInitiated) {
+            // 一批 24 個：先畫好的先換上，不用等全部
+            for batch in stride(from: 0, to: todo.count, by: 24).map({ Array(todo[$0..<min($0 + 24, todo.count)]) }) {
+                let done = batch.map { url in
+                    (url.path, Self.render(NSWorkspace.shared.icon(forFile: url.path)))
+                }
+                await MainActor.run {
+                    let icons = XPMenuIcons.shared
+                    for (path, image) in done {
+                        icons.loading.remove(path)
+                        if let image { icons.cache[path] = NSImage(cgImage: image, size: Self.pointSize) }
+                    }
+                    icons.version &+= 1
+                }
+            }
+            let ms = Int(Date().timeIntervalSince(started) * 1000)
+            await MainActor.run { TTLog("XP 選單圖示預熱 \(todo.count) 個 \(ms)ms") }
+        }
+    }
+
+    /// 把圖示畫進 32×32 px 的點陣圖（解碼在這裡做完，之後畫到選單上只是貼圖）
+    nonisolated private static func render(_ icon: NSImage) -> CGImage? {
+        let px = pixels
+        guard let ctx = CGContext(data: nil, width: px, height: px, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        var rect = CGRect(x: 0, y: 0, width: px, height: px)
+        guard let source = icon.cgImage(forProposedRect: &rect, context: nil, hints: nil) else { return nil }
+        ctx.interpolationQuality = .high
+        ctx.draw(source, in: CGRect(x: 0, y: 0, width: px, height: px))
+        return ctx.makeImage()
+    }
 }
