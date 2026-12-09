@@ -48,6 +48,7 @@ private struct XPGalleryView: View {
             VStack(alignment: .leading, spacing: 18) {
                 section("XPMenuPanel + XPMenuRow + XPMenuSeparator") { menu }
                 section("XPWindowFrame") { windowFrame }
+                section("預覽播放條（上一首 hover、下一首按下）") { mediaBar }
             }
         }
         .padding(20)
@@ -100,6 +101,11 @@ private struct XPGalleryView: View {
             XPCloseButton(state: .pressed)
             XPCloseButton(state: .normal, size: 14)
         }
+    }
+
+    private var mediaBar: some View {
+        XPPreviewMediaBar(media: .kaset, fallbackTitle: "測試歌曲 Test Song", hovered: .previous, pressed: .next)
+            .frame(width: 260)
     }
 
     private var pushButtons: some View {

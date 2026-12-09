@@ -284,15 +284,7 @@ struct XPPushButton: View {
         self.enabled = enabled
     }
 
-    /// 內側那圈色邊：hover 優先於預設；按下、停用都沒有
-    private var ring: XPValues.Stops? {
-        guard enabled, state != .pressed else { return nil }
-        if state == .hover { return XPValues.buttonHoverRing }
-        return isDefault ? XPValues.buttonDefaultRing : nil
-    }
-
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: XPValues.buttonCornerRadius)
         Text(title)
             .font(XPFont.ui(XPValues.uiFontSize))
             .foregroundStyle(XPTheme.color(enabled ? XPValues.buttonText : XPValues.buttonDisabledText))
@@ -302,6 +294,26 @@ struct XPPushButton: View {
             .offset(x: state == .pressed && enabled ? 1 : 0, y: state == .pressed && enabled ? 1 : 0)
             .frame(minWidth: XPValues.buttonMinWidth, minHeight: XPValues.buttonHeight,
                    maxHeight: XPValues.buttonHeight)
+            .xpPushButtonChrome(state: state, isDefault: isDefault, enabled: enabled)
+    }
+}
+
+/// XP 按鈕的底、內側色邊與外框，不管內容與大小（`XPPushButton` 與預覽播放條的圖示鈕共用）
+struct XPPushButtonChrome: ViewModifier {
+    let state: XPPressState
+    let isDefault: Bool
+    let enabled: Bool
+
+    /// 內側那圈色邊：hover 優先於預設；按下、停用都沒有
+    private var ring: XPValues.Stops? {
+        guard enabled, state != .pressed else { return nil }
+        if state == .hover { return XPValues.buttonHoverRing }
+        return isDefault ? XPValues.buttonDefaultRing : nil
+    }
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: XPValues.buttonCornerRadius)
+        content
             .background {
                 if !enabled {
                     shape.fill(XPTheme.color(XPValues.buttonDisabledFill))
@@ -321,6 +333,12 @@ struct XPPushButton: View {
             .overlay(shape.strokeBorder(
                 XPTheme.color(enabled ? XPValues.buttonBorder : XPValues.buttonDisabledBorder), lineWidth: 1))
             .xpInstant()
+    }
+}
+
+extension View {
+    func xpPushButtonChrome(state: XPPressState, isDefault: Bool = false, enabled: Bool = true) -> some View {
+        modifier(XPPushButtonChrome(state: state, isDefault: isDefault, enabled: enabled))
     }
 }
 

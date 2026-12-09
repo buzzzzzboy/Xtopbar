@@ -178,6 +178,8 @@ final class TabBarController: TabBarHost {
     private lazy var folderWidget = FolderWidgetPopup(catalog: catalog)
     private var previewWork: DispatchWorkItem?
     private var hoveredEntry: AppEntry?
+    /// 调试 `--xp-preview`：预览开着不因指针不在而收起（被动截图用）
+    private var debugPreviewPinned = false
     /// 鼠标离开标签的时刻：留一点宽限期，让光标能顺利从标签滑进预览面板
     private var hoverEndTime: Date?
 
@@ -1217,7 +1219,7 @@ final class TabBarController: TabBarHost {
         if preview.isVisible {
             let inPreviewPanel = preview.frame.insetBy(dx: -8, dy: -16).contains(mouse)
             let onTab = hoveredEntry != nil && inPanel
-            if inPreviewPanel || onTab || menuTracking {
+            if inPreviewPanel || onTab || menuTracking || debugPreviewPinned {
                 hoverEndTime = nil
             } else if let left = hoverEndTime {
                 if now.timeIntervalSince(left) > 0.4 { hidePreview() }
@@ -1460,6 +1462,35 @@ final class TabBarController: TabBarHost {
                 self?.taskbarMenu.debugOpenFirstSubmenu()
             }
         }
+    }
+
+    /// 调试：`--xp-preview [bundleID]` 不用滑鼠弹出一个多窗口 App 的预览并固定住，
+    /// 再轮流套上各种交互态（被动截图用）。给了 bundleID 就只找那个 App。
+    /// 挑选顺序：群组按钮（`mergedCount ≥ 2`，预览开着时它画成按下）→ 有 ≥2 扇窗口的 App 按钮 →
+    /// 都没有就拿第一个视窗按钮、去掉它的窗口当 App 按钮弹（列出这个 App 的全部窗口）
+    func debugShowPreview(bundleID: String?) {
+        let entries = catalog.groups.flatMap(\.entries).filter { $0.isRunning && $0.pid > 0 }
+        let candidates = bundleID.map { id in entries.filter { $0.appID == id } } ?? entries
+        let multi = { (e: AppEntry) in self.engine.windows(of: e.pid).count >= 2 }
+        let picked = candidates.first { $0.mergedCount >= 2 }
+            ?? candidates.first { $0.window == nil && multi($0) }
+            ?? candidates.first(where: multi).map { e -> AppEntry in
+                var copy = e
+                copy.window = nil
+                return copy
+            }
+        guard let entry = picked else {
+            TTLog("xp preview debug：找不到 \(bundleID ?? "多視窗") 的按鈕")
+            return
+        }
+        TTLog("xp preview debug entry=\(entry.id) app=\(entry.appID) merged=\(entry.mergedCount) "
+              + "windows=\(engine.windows(of: entry.pid).count)")
+        debugPreviewPinned = true
+        previewWork?.cancel()
+        hoveredEntry = entry
+        hoverEndTime = nil
+        showPreview(for: entry)
+        preview.debugCycleStates()
     }
 
     // MARK: - 对外动作（右键菜单 / 状态栏菜单）

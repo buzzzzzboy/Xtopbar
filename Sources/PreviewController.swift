@@ -627,7 +627,8 @@ final class PreviewController {
     private let engine = ScreenCaptureEngine.shared
     private let model = PreviewModel()
     private let panel: FloatingPanel
-    private var hosting: FirstMouseHostingView<PreviewView>?
+    /// XP 版：XP 視窗外框的預覽（`XPPreviewView`），資料流同主版 `PreviewView`
+    private var hosting: FirstMouseHostingView<XPPreviewView>?
 
     private var cardFrames: [String: CGRect] = [:]
     private var closeFrames: [String: CGRect] = [:]
@@ -662,12 +663,12 @@ final class PreviewController {
         panel.level = .statusBar
         panel.hasShadow = true
 
-        let view = PreviewView(
+        let view = XPPreviewView(
             model: model,
             prefs: .shared,
-            onCardFrames: { [weak self] frames in self?.cardFrames = frames },
-            onCloseFrames: { [weak self] frames in self?.closeFrames = frames },
-            onControlFrames: { [weak self] frames in self?.controlFrames = frames }
+            onCardFrames: { [weak self] frames in self?.cardFrames = frames; self?.logFrames() },
+            onCloseFrames: { [weak self] frames in self?.closeFrames = frames; self?.logFrames() },
+            onControlFrames: { [weak self] frames in self?.controlFrames = frames; self?.logFrames() }
         )
         let host = FirstMouseHostingView(rootView: view)
         host.frame = NSRect(origin: .zero, size: panel.frame.size)
@@ -730,7 +731,7 @@ final class PreviewController {
     /// 不用 SwiftUI `.onHover`：预览是非激活浮窗，onHover 的到达时机不可靠；
     /// 而按下 / 抬起的判定本来就在窗口层，两者共用一套坐标更不容易错位。
     func updatePointer(screenPoint: NSPoint) {
-        guard panel.isVisible else { return }
+        guard panel.isVisible, !debugFrozen else { return }
         let spot = hit(at: viewPoint(fromScreen: screenPoint))
         if model.hovered != spot { model.hovered = spot }
     }
@@ -992,21 +993,9 @@ final class PreviewController {
         currentWindows = []
         pendingPress = nil
         model.clearInteraction()
-        // 淡出而不是直接消失
-        NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = 0.11
-            ctx.timingFunction = CAMediaTimingFunction(name: .easeIn)
-            panel.animator().alphaValue = 0
-        } completionHandler: { [weak self] in
-            MainActor.assumeIsolated {
-                guard let self, self.currentPID == nil else { return }
-                // 顺序很重要：先把窗口移出屏幕，再复位 alpha。
-                // 反过来（先 alpha=1 再 orderOut）中间会有一帧把不透明的面板画出来，
-                // 就是"消失时闪一下"的来源。
-                self.panel.orderOut(nil)
-                self.panel.alphaValue = 1
-            }
-        }
+        // XP 版：直接收掉，不淡出（XP 的浮窗沒有過場）
+        panel.orderOut(nil)
+        panel.alphaValue = 1
     }
 
     /// 立刻收掉、不播动画（条被拆掉时用：淡出回调里 self 已经没了，面板会留在屏上）
@@ -1025,7 +1014,8 @@ final class PreviewController {
         // 以主面板所在屏为准（NSScreen.main 跟着键盘焦点漂，多屏下会夹错边界）
         let screen = NSScreen.screens.first { $0.frame.intersects(mainPanelFrame) }
             ?? NSScreen.main ?? NSScreen.screens[0]
-        let size = PreviewView.size(for: model.items.count,
+        // XP 版：尺寸含 XP 標題列與左右下藍邊（`XPPreviewView.size`）
+        let size = XPPreviewView.size(for: model.items.count,
                                     hasOverflow: model.items.count > PreviewLayout.maxCards,
                                     hint: model.hint,
                                     titleRows: PreviewLayout.titleRows(Array(model.items.prefix(PreviewLayout.maxCards))),
@@ -1033,7 +1023,6 @@ final class PreviewController {
         let visible = screen.visibleFrame
 
         // 条在上半屏 → 主面板正下方；条停在底部（Dock）→ 主面板正上方
-        let upward = DockGeometry.opensUpward(barFrame: mainPanelFrame, visible: visible)
         let target = DockGeometry.popupFrame(size: size, anchorX: anchorInScreen.midX,
                                              alignLeft: false, barFrame: mainPanelFrame,
                                              visible: visible, gap: 8)
@@ -1041,25 +1030,64 @@ final class PreviewController {
         // 内容自适应窗口大小（autoresizingMask 已设），所以先改内容再改窗口
         hosting?.frame = NSRect(origin: .zero, size: size)
 
-        guard panel.isVisible else {
-            // 首次出现：淡入 + 从主面板一侧 10pt 处滑出（向下弹就往下滑，向上弹就往上升）
-            var start = target
-            start.origin.y += upward ? -10 : 10
-            panel.alphaValue = 0
-            panel.setFrame(start, display: false)
-            panel.orderFrontRegardless()
-            NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = 0.18
-                ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
-                panel.animator().setFrame(target, display: true)
-                panel.animator().alphaValue = 1
-            }
-            return
-        }
-
-        // 已在屏上（换标签 / 数量变化）：直接归位，动画交给卡片入场，
-        // 免得窗口位移和内容刷新叠在一起看着晃。
+        // XP 版：首次出现也直接定位上屏，不淡入、不滑出（XP 没有入场动画）
         panel.alphaValue = 1
         panel.setFrame(target, display: true)
+        if !panel.isVisible { panel.orderFrontRegardless() }
+        // 面板位置变了但卡片相对位置没变时 SwiftUI 不会再报一次：等这轮排版完补记一行
+        DispatchQueue.main.async { [weak self] in self?.logFrames() }
+    }
+
+    // MARK: - 调试
+
+    /// 命中区域一行：panel = 面板 AppKit 屏幕坐标（原点左下），其余是面板内 SwiftUI 坐标（原点左上）
+    private var framesLine: String {
+        func fmt(_ frames: [String: CGRect]) -> String {
+            frames.sorted { $0.key < $1.key }
+                .map { "\($0.key)=\(Int($0.value.minX)),\(Int($0.value.minY)),\(Int($0.value.width)),\(Int($0.value.height))" }
+                .joined(separator: ";")
+        }
+        let f = panel.frame
+        return "panel=\(Int(f.minX)),\(Int(f.minY)),\(Int(f.width)),\(Int(f.height)) "
+            + "cards=\(fmt(cardFrames)) closes=\(fmt(closeFrames)) controls=\(fmt(controlFrames))"
+    }
+
+    /// 命中区域变了就记一行「preview frames …」（待滑鼠验收脚本据此算卡片 / 关闭钮的屏幕坐标）
+    private func logFrames() {
+        guard panel.isVisible else { return }
+        TTLog("preview frames \(framesLine)")
+    }
+
+    /// `--xp-preview` 用：冻结交互态，指针轮询不再覆盖（被动截图时指针不在面板上）
+    private var debugFrozen = false
+
+    /// 调试：每隔 2.5 秒把交互态换成下一种（一般 → 卡片 hover → 卡片按下 → 关闭钮 hover → 关闭钮按下
+    /// → 播放条，有的话），每换一次把状态名和各命中区域写进日志，脚本按日志时间截图
+    func debugCycleStates() {
+        debugFrozen = true
+        let card = PreviewSpot(index: 0, onClose: false)
+        let close = PreviewSpot(index: 0, onClose: true)
+        var states: [(String, PreviewSpot?, PreviewSpot?)] = [
+            ("idle", nil, nil),
+            ("card-hover", card, nil),
+            ("card-pressed", card, card),
+            ("close-hover", close, nil),
+            ("close-pressed", close, close),
+        ]
+        if model.media != nil {
+            states.append(("media-hover", .media(.playPause), nil))
+            states.append(("media-pressed", .media(.playPause), .media(.playPause)))
+        }
+        for (i, state) in states.enumerated() {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0 + 2.5 * Double(i)) { [weak self] in
+                guard let self else { return }
+                self.model.hovered = state.1
+                self.model.pressed = state.2
+                TTLog("xp preview debug state=\(state.0) \(self.framesLine)")
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0 + 2.5 * Double(states.count)) {
+            TTLog("xp preview debug done")
+        }
     }
 }

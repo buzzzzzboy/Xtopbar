@@ -181,6 +181,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
+        // 调试用：`--xp-preview [bundleID]` 启动后直接弹一个多窗口 App 的 XP 预览并固定住，
+        // 轮流套上 hover / 按下 / 关闭钮各状态（不用滑鼠就能截图；日志有「xp preview debug state=」）
+        if let i = CommandLine.arguments.firstIndex(of: "--xp-preview") {
+            let next = CommandLine.arguments.indices.contains(i + 1) ? CommandLine.arguments[i + 1] : nil
+            let bundleID = next.flatMap { $0.hasPrefix("-") ? nil : $0 }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) {
+                controller.debugShowPreview(bundleID: bundleID)
+            }
+        }
+
         // 调试用：`--xp-gallery` 开一个窗口把 XP 共用元件的每个状态并排画出来，截图对照设计附录
         if CommandLine.arguments.contains("--xp-gallery") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {

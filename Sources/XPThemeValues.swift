@@ -318,6 +318,8 @@ enum XPValues {
     /// 標題列左上內側亮邊，外 → 內
     static let frameHighlights = ["#0831D9", "#166AEE"]        // ≈ 待截圖校正
     static let frameBody = "#ECE9D8"
+    /// 左右下邊的總寬（`frameEdges` 每條 1px）：浮窗算尺寸時要加上
+    static var frameBorderWidth: CGFloat { CGFloat(frameEdges.count) }
 
     static let closeButtonSize: CGFloat = 21
     static let closeButtonCornerRadius: CGFloat = 3
@@ -334,6 +336,30 @@ enum XPValues {
     /// × 佔按鈕邊長的比例與筆畫（21pt 時約 9pt 寬、2pt 粗；附錄未給）
     static let closeGlyphRatio: CGFloat = 0.43
     static let closeGlyphStrokeRatio: CGFloat = 0.1
+
+    // MARK: - 視窗預覽
+
+    /// 縮圖卡片：白底、1px 灰邊（同 XP 檔案總管「縮圖」檢視）；選中 2px `selectionFill` 藍框，
+    /// 標題列反白同選單；按下 / 點中藍色再往黑混一點
+    static let previewCardFill = "#FFFFFF"              // 附錄未給：內容區白色
+    static let previewCardBorder = "#ACA899"            // 附錄未給：借平面選單的灰邊
+    static let previewCardSelectedWidth: CGFloat = 2    // 附錄未給
+    static let previewCardPressedDarken: Double = 0.25  // 附錄未給：按下加深（往黑混的比例）
+    static let previewCardText = "#000000"
+    static let previewCardDimText: Tint = ("#000000", 0.55)  // 附錄未給：非目前分頁、「還有 N 個」
+    /// 卡片右上角的關閉鈕：`XPCloseButton` 縮小版（附錄未給，21 的 ~3/4）
+    static let previewCloseSize: CGFloat = 15
+    static let previewCloseInset: CGFloat = 4           // 附錄未給：離卡片右上角
+    /// 「已最小化」小標：米色底灰邊黑字
+    static let previewBadgePaddingH: CGFloat = 4        // 附錄未給
+    static let previewBadgePaddingV: CGFloat = 1        // 附錄未給
+    static let previewBadgeInset: CGFloat = 4           // 附錄未給
+    /// 卡片下方的提示（沒權限、關不掉）：深紅字（XP 對話框的警示字色印象）
+    static let previewHintText = "#C0392B"              // 附錄未給
+    /// 播放條的上一首 / 播放 / 下一首：XP 按鈕縮小成圖示鈕
+    static let previewMediaButtonWidth: CGFloat = 28    // 附錄未給
+    static let previewMediaButtonGap: CGFloat = 3       // 附錄未給
+    static let previewMediaGlyphSize: CGFloat = 10      // 附錄未給
 
     // MARK: - 控件
 
