@@ -697,5 +697,22 @@ do {
     check(XPClockText.long(d(15, 42), calendar: cal) == "2026年12月9日 星期三", "clockLongDate")
 }
 
+// XPStartMenuLayout：開始選單左欄的「最近使用」與拖進資料夾的判定
+check(XPStartMenuLayout.recentCapacity(listHeight: 300, pinnedCount: 3, rowHeight: 34, separatorHeight: 9) == 5,
+      "recentFitsBelowPinned")
+check(XPStartMenuLayout.recentCapacity(listHeight: 300, pinnedCount: 0, rowHeight: 34, separatorHeight: 9) == 8,
+      "recentNoPinnedNoSeparator")
+check(XPStartMenuLayout.recentCapacity(listHeight: 300, pinnedCount: 10, rowHeight: 34, separatorHeight: 9) == 0,
+      "recentNoneWhenPinnedOverflow")
+check(XPStartMenuLayout.recentIDs(["a", "b", "a", "c", "x", "d"], pinned: ["b"], limit: 2,
+                                  resolvable: { $0 != "x" }) == ["a", "c"], "recentSkipsPinnedDupesUnknown")
+check(XPStartMenuLayout.recentIDs(["a"], pinned: [], limit: 0, resolvable: { _ in true }).isEmpty, "recentZeroLimit")
+do {
+    let row = CGRect(x: 0, y: 100, width: 190, height: 34)
+    check(XPStartMenuLayout.dropsIntoFolder(pointerY: 117, row: row), "dropIntoFolderMiddle")
+    check(!XPStartMenuLayout.dropsIntoFolder(pointerY: 102, row: row)
+          && !XPStartMenuLayout.dropsIntoFolder(pointerY: 132, row: row), "dropFolderEdgesReorder")
+}
+
 if failures > 0 { print("\(failures) FAILED"); exit(1) }
 print("ALL PASS")

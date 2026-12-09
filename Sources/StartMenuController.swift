@@ -83,7 +83,7 @@ final class StartMenuController {
     private let catalog: AppCatalog
     private let model = StartMenuModel()
     private let panel: FloatingPanel
-    private var hosting: FirstMouseHostingView<StartMenuView>?
+    private var hosting: FirstMouseHostingView<XPStartMenuView>?
     /// 内容的外框（裁掉越界部分）：开关动画时内容在里面上下滑，
     /// 看起来像从条后面升起来 / 缩回去，同 Windows 11
     private let clip = NSView()
@@ -130,7 +130,8 @@ final class StartMenuController {
     }
     var frame: NSRect { panel.frame }
 
-    static var size: CGSize { CGSize(width: StartLayout.s(560), height: StartLayout.s(600)) }
+    /// XP 雙欄開始選單（`XPStartMenuView`）的固定大小
+    static var size: CGSize { CGSize(width: StartLayout.s(380), height: StartLayout.s(480)) }
 
     init(catalog: AppCatalog) {
         self.catalog = catalog
@@ -139,7 +140,7 @@ final class StartMenuController {
         // 比主面板高一层：两者贴在一起时菜单的阴影压在条上，而不是反过来
         panel.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1)
 
-        let view = StartMenuView(
+        let view = XPStartMenuView(
             model: model,
             library: AppLibrary.shared,
             prefs: Preferences.shared,
@@ -160,7 +161,8 @@ final class StartMenuController {
             onSettings: { [weak self] in
                 self?.close()
                 SettingsWindowController.shared.show()
-            }
+            },
+            onDismiss: { [weak self] in self?.close() }
         )
         let host = FirstMouseHostingView(rootView: view)
         host.frame = NSRect(origin: .zero, size: size)
@@ -195,9 +197,11 @@ final class StartMenuController {
         let size = StartMenuController.size
         let screen = NSScreen.screens.first { $0.frame.intersects(barFrame) }
             ?? NSScreen.main ?? NSScreen.screens[0]
-        let target = DockGeometry.popupFrame(size: size, anchorX: anchorInScreen.minX,
+        // XP：選單直接貼在開始鈕上（不留縫），左緣跟開始鈕對齊（開始鈕貼齊螢幕左緣）
+        var target = DockGeometry.popupFrame(size: size, anchorX: anchorInScreen.minX,
                                              alignLeft: true, barFrame: barFrame,
-                                             visible: screen.visibleFrame, gap: 8)
+                                             visible: screen.visibleFrame, gap: 0)
+        target.origin.x = max(screen.frame.minX, min(anchorInScreen.minX, screen.frame.maxX - size.width))
         hosting?.frame = NSRect(origin: .zero, size: size)
 
         let upward = DockGeometry.opensUpward(barFrame: barFrame, visible: screen.visibleFrame)

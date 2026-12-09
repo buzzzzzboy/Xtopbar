@@ -177,6 +177,7 @@ enum XPValues {
     static let startBannerShineHeight: CGFloat = 1      // 附錄未給
     static let startBannerShine: Tint = ("#FFFFFF", 0.3)  // 附錄未給
     static let startBannerNameSize: CGFloat = 14        // ≈ 待截圖校正
+    static let startBannerNameText = "#FFFFFF"
     static let startBannerNameShadow: Tint = ("#000000", 0.7)  // 1px 1px
     /// 橫幅下的橘色淡出線：transparent → #DA884A → transparent
     static let startOrangeLineHeight: CGFloat = 2
@@ -199,12 +200,65 @@ enum XPValues {
     static let startRightSeparator = "#87B3E2"          // ≈ 待截圖校正，中段
 
     static let allProgramsBadgeSize: CGFloat = 19       // ≈ 待截圖校正（18–20）
+    /// 所有程式的綠色圓角方塊（附錄只寫「綠色」，借開始鈕的綠）
+    static let allProgramsBadgeStops: Stops = startButtonStops  // 附錄未給
+    static let allProgramsBadgeCornerRadius: CGFloat = 3        // 附錄未給
+    static let allProgramsArrow = CGSize(width: 6, height: 9)   // 附錄未給：方塊內白色 ▶
+    static let allProgramsArrowColor = "#FFFFFF"
+    static let allProgramsHeight: CGFloat = 30                  // 附錄未給：「所有程式」那一列
+    static let allProgramsGap: CGFloat = 6                      // 附錄未給：字與綠色方塊
+
+    /// 整個選單的藍框（設計文件 1–2px）、橫幅頭像
+    static let startMenuBorderWidth: CGFloat = 2        // ≈ 待截圖校正（1–2）
+    static let startAvatarSize: CGFloat = 48            // 設計文件「約 48pt」
+    static let startAvatarCornerRadius: CGFloat = 3     // 附錄未給：設計文件「小圓角」
+    static let startAvatarBorder: Tint = ("#FFFFFF", 0.7)  // 附錄未給：淡白邊框
+    static let startAvatarBorderWidth: CGFloat = 2      // 附錄未給
+    static let startAvatarShadow: Tint = ("#000000", 0.4)  // 附錄未給
+    static let startAvatarLeading: CGFloat = 6          // 附錄未給：頭像離左緣
+    static let startAvatarNameGap: CGFloat = 8          // 附錄未給：頭像與名稱
+    /// 拿不到頭像時畫的預設圖框：淺藍漸層底 + 白色人形
+    static let startAvatarDefaultStops: Stops = [("#A9D0F5", 0), ("#4F8FDB", 1)]  // 附錄未給
+
+    /// 左右欄項目內距（附錄未給）
+    static let startItemPaddingH: CGFloat = 6           // 附錄未給：圖示離欄左緣
+    static let startItemIconGap: CGFloat = 6            // 附錄未給：圖示與文字
+    static let startColumnPaddingV: CGFloat = 6         // 附錄未給：欄上下留白
+    static let startSeparatorPaddingV: CGFloat = 4      // 附錄未給：分隔線上下留白
+    static let startSeparatorInset: CGFloat = 6         // 附錄未給：分隔線左右內縮
+    /// 「最近使用」最多幾個（設計文件 8 個；固定高度放不下時少列）
+    static let startRecentMax = 8
+    /// 搜尋結果列：XP 沒有，照 XP 平面選單的小列（16pt 圖示）
+    static let startResultItemHeight: CGFloat = 22      // 附錄未給
+    static let startResultIconSize: CGFloat = 16        // 附錄未給
+    /// 開始選單搜尋框（XP 文字框）離左欄邊
+    static let startSearchPaddingH: CGFloat = 6         // 附錄未給
+    /// 拖曳中浮起的那一列：半透明
+    static let startDragLiftedOpacity: Double = 0.85    // 附錄未給
+    static let startDragSourceOpacity: Double = 0.3     // 附錄未給：原位留下的影子
+    /// 滑過「所有程式」/ 資料夾列多久開層疊選單（設計文件 ~400ms）
+    static let startFlyoutHoverDelay: Double = 0.4
 
     static let startBottomHeight: CGFloat = 36          // ≈ 待截圖校正
     static let startBottomStops: Stops = [("#4282D6", 0), ("#0F61CB", 1)]
     static let startBottomText = "#FFFFFF"
     static let startBottomIconSize: CGFloat = 22
     static let startBottomHoverFill: Tint = ("#3C50D2", 0.5)  // ≈ 待截圖校正，rgba(60,80,210,.5)
+    static let startBottomButtonCornerRadius: CGFloat = 3   // 附錄未給：hover 底塊
+    static let startBottomButtonPadding: CGFloat = 3        // 附錄未給：hover 底塊內距
+    static let startBottomGap: CGFloat = 4                  // 附錄未給：圖示與字、按鈕之間
+    static let startBottomPaddingH: CGFloat = 6             // 附錄未給
+    /// 登出（黃 / 橘底方塊配鑰匙）、電腦關機（紅底方塊配電源），左上亮右下暗
+    static let startLogOffStops: Stops = [("#FBD36B", 0), ("#E8951E", 1)]   // 附錄未給
+    static let startShutdownStops: Stops = [("#F2836A", 0), ("#C8371B", 1)]  // 附錄未給
+    static let startBottomIconCornerRadius: CGFloat = 3     // 附錄未給
+    static let startBottomIconBorder: Tint = ("#FFFFFF", 0.6)  // 附錄未給
+    static let startBottomGlyphSize: CGFloat = 12           // 附錄未給：方塊裡的鑰匙 / 電源
+    static let startMediaGlyphSize: CGFloat = 9             // 附錄未給：正在播放的上一首 / 播放 / 下一首
+    static let startMediaButtonSize: CGFloat = 16           // 附錄未給
+    static let startNowPlayingCoverSize: CGFloat = 22       // 附錄未給：同底列圖示
+    static let startNowPlayingDimText: Tint = ("#FFFFFF", 0.75)  // 附錄未給：歌手
+    static let startNowPlayingDisabled: Tint = ("#FFFFFF", 0.4)  // 附錄未給：沒在播時的上一首 / 下一首
 
     // MARK: - 平面選單（右鍵、層疊）
 

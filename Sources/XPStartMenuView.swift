@@ -1,0 +1,745 @@
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// 開始選單的層疊選單種類（飛出的面板由 Task 9 的 `XPFlyoutMenu` 畫）
+enum XPFlyoutKind: Equatable {
+    case allPrograms
+    case folder(UUID)
+}
+
+/// XP 雙欄開始選單（取代 `StartMenuView` 的畫面；搜尋 / 鍵盤 / 資料夾資料流沿用主版）：
+///
+///   ┌ 頭像 使用者全名 ───────────────┐  藍色橫幅
+///   ══════ 橘色淡出線 ══════
+///   已固定（含資料夾 ▶）   │ 我的文件 / 圖片 / 音樂、下載、我的電腦
+///   ─────                 │ ─────
+///   最近使用              │ 控制台、搜尋、Xtopbar 設定
+///   [搜尋框]
+///   ─────
+///   所有程式 ▶
+///   正在播放…                       登出  電腦關機     藍色底列
+///
+/// 搜尋框開選單就聚焦，打字（`model.searching`）時左欄換成結果 +「網頁」列，
+/// ↑↓ / Return / Esc / Tab 由 `StartMenuController` 的 keyDown 監聽處理（同主版）。
+/// 「所有程式」與資料夾列：滑過停 0.4s 或點一下 → `openFlyout`；飛出期間那一列維持反白。
+///
+/// 各列 id（`frames`、日誌「XP start frames」）：`pin:<bundle id 或 folder:uuid>`、`recent:<bundle id>`、
+/// `result:<下標>`、`web`、`search`、`allPrograms`、`right:<名稱>`、`logOff`、`shutDown`
+struct XPStartMenuView: View {
+    @ObservedObject var model: StartMenuModel
+    @ObservedObject var library: AppLibrary
+    @ObservedObject var prefs: Preferences
+    @ObservedObject var nowPlaying = NowPlaying.shared
+    let catalog: AppCatalog
+    let onLaunch: (LibraryApp) -> Void
+    /// 用瀏覽器的某個設定檔開新視窗（右鍵選單「開啟設定檔」）
+    let onOpenProfile: (LibraryApp, BrowserProfiles.Profile) -> Void
+    /// 用搜尋詞在瀏覽器開 Google 搜尋 / AI Mode（搜尋清單最後那列「網頁」）
+    let onOpenWeb: () -> Void
+    let onWebSearch: () -> Void
+    let onSettings: () -> Void
+    /// 收起選單（右欄開資料夾、登出 / 關機前先收）。主版沒有這個參數，有預設值所以照主版的參數也能建
+    var onDismiss: () -> Void = {}
+
+    /// 座標系：整個選單（= 視窗座標，原點左上）
+    static let space = "xpStartMenu"
+
+    @FocusState private var searchFocused: Bool
+    @FocusState private var renameFocused: Bool
+
+    /// 指標停在哪一列（id 見上）
+    @State private var hovered: String?
+    /// 滑過計時：每次換列 +1，0.4s 後還是同一個號碼才開 / 收層疊選單
+    @State private var hoverToken = 0
+    /// 現在飛出的層疊選單（nil = 沒有）
+    @State private var presentedFlyout: XPFlyoutKind?
+    @State private var frames: [String: CGRect] = [:]
+    @State private var pinSlots: [Int: CGRect] = [:]
+    @State private var pinDrag: PinDrag?
+    /// 拖曳中的 App 正要放進的資料夾
+    @State private var dropFolder: UUID?
+    /// 正在就地改名的資料夾
+    @State private var renaming: UUID?
+    @State private var window: NSWindow?
+
+    private struct PinDrag {
+        let id: String
+        /// 按下點相對該列左上角的偏移：浮起的那列按它跟手
+        let grab: CGSize
+        var location: CGPoint
+    }
+
+    /// 除錯：`--xp-start-query <字>` 每次開選單就自動打這些字（不用鍵盤也能截搜尋畫面）
+    private static let debugQuery: String? = {
+        let args = CommandLine.arguments
+        guard let i = args.firstIndex(of: "--xp-start-query"), args.indices.contains(i + 1) else { return nil }
+        return args[i + 1]
+    }()
+
+    private static let userName: String = {
+        let full = NSFullUserName()
+        return full.isEmpty ? NSUserName() : full
+    }()
+
+    var body: some View {
+        let radius = XPValues.startBannerCornerRadius
+        VStack(spacing: 0) {
+            XPStartBanner(name: Self.userName)
+            Rectangle().fill(XPTheme.startOrangeLine)
+                .frame(height: XPValues.startOrangeLineHeight)
+                .background(XPTheme.color(XPValues.startBannerStops.last?.0 ?? XPValues.startMenuBorder))
+            HStack(spacing: 0) {
+                leftColumn.frame(width: XPValues.startLeftWidth)
+                rightColumn
+            }
+            .frame(maxHeight: .infinity)
+            .overlay(alignment: .top) {
+                Rectangle().fill(XPTheme.color(XPValues.startMenuBannerSeparator)).frame(height: 1)
+            }
+            .padding(.horizontal, XPValues.startMenuBorderWidth)
+            bottomBar
+        }
+        .frame(width: StartMenuController.size.width, height: StartMenuController.size.height)
+        .background(XPTheme.color(XPValues.startMenuBorder))
+        .clipShape(UnevenRoundedRectangle(topLeadingRadius: radius, topTrailingRadius: radius))
+        .overlay(alignment: .topLeading) { liftedRow }
+        .coordinateSpace(name: Self.space)
+        .onPreferenceChange(XPStartFramesKey.self) { frames = $0; logFrames() }
+        .onPreferenceChange(XPPinSlotsKey.self) { pinSlots = $0 }
+        .background(XPWindowReader { window = $0 })
+        .onAppear { searchFocused = true }
+        .onChange(of: model.focusToken) { _, _ in menuDidOpen() }
+        .onChange(of: model.showAll) { _, on in
+            // 外面叫開的（捏合手勢 `showAllApps`）也走同一個掛點
+            if on, presentedFlyout != .allPrograms { requestFlyout(.allPrograms) }
+            if !on, presentedFlyout == .allPrograms { flyoutDidClose() }
+        }
+        .onChange(of: model.openFolder) { _, id in
+            // 工作列資料夾小工具「在開始選單中編輯」→ `showFolder` 也走這裡
+            if let id, presentedFlyout != .folder(id) { requestFlyout(.folder(id)) }
+            if id == nil, case .folder = presentedFlyout { flyoutDidClose() }
+        }
+        .onChange(of: model.searching) { _, on in if on { closeFlyout() } }
+        .onChange(of: renameFocused) { _, focused in if !focused, renaming != nil { endRename() } }
+    }
+
+    // MARK: - 左欄
+
+    private var leftColumn: some View {
+        VStack(spacing: 0) {
+            Group {
+                if model.searching { searchList } else { programList }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            XPStartSeparator(color: XPTheme.color(XPValues.startLeftSeparator))
+            searchBox
+            XPStartSeparator(color: XPTheme.color(XPValues.startLeftSeparator))
+            XPAllProgramsRow(lit: hovered == "allPrograms" || presentedFlyout == .allPrograms)
+                .xpStartFrame("allPrograms")
+                .onHover { hover("allPrograms", $0, flyout: .allPrograms) }
+                .onTapGesture { requestFlyout(.allPrograms) }
+        }
+        .padding(.vertical, XPValues.startColumnPaddingV)
+        .background(XPTheme.color(XPValues.startLeftFill))
+    }
+
+    /// 已固定（App 與資料夾混排，`catalog.startGridKeys()` 的順序）→ 分隔線 → 最近使用（放得下幾個列幾個）
+    private var programList: some View {
+        GeometryReader { geo in
+            let cells = pinnedCells
+            let capacity = XPStartMenuLayout.recentCapacity(
+                listHeight: geo.size.height, pinnedCount: cells.count,
+                rowHeight: XPValues.startLeftItemHeight, separatorHeight: XPStartSeparator.height)
+            let recent = recentApps(limit: min(XPValues.startRecentMax, capacity))
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(spacing: 0) {
+                    ForEach(Array(cells.enumerated()), id: \.element.id) { index, cell in
+                        pinnedRow(cell, index: index)
+                    }
+                    if !cells.isEmpty, !recent.isEmpty {
+                        XPStartSeparator(color: XPTheme.color(XPValues.startLeftSeparator))
+                    }
+                    ForEach(recent, id: \.bundleID) { app in
+                        let id = "recent:" + app.bundleID
+                        XPStartItem(icon: library.icon(for: app.url), title: app.name, lit: lit(id))
+                            .xpStartFrame(id)
+                            .onHover { hover(id, $0) }
+                            .onTapGesture { onLaunch(app) }
+                            .contextMenu { itemMenu(app) }
+                    }
+                    if cells.isEmpty, recent.isEmpty {
+                        Text("右鍵任意程式 →「固定到開始選單」")
+                            .font(XPFont.ui(XPValues.uiFontSize))
+                            .foregroundStyle(XPTheme.color(XPValues.startLeftSubtitle))
+                            .multilineTextAlignment(.center)
+                            .padding(XPValues.startItemPaddingH)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+            }
+            // 列與列之外的空白處右鍵：新增資料夾（列自己有選單，會蓋過這個）
+            .contentShape(Rectangle())
+            .contextMenu { Button("新增資料夾") { startRename(catalog.createStartFolder()) } }
+        }
+    }
+
+    // MARK: 已固定（拖曳排序、拖進資料夾、資料夾就地改名）
+
+    @ViewBuilder
+    private func pinnedRow(_ cell: XPStartCell, index: Int) -> some View {
+        let id = "pin:" + cell.id
+        if case .folder(let folder) = cell, renaming == folder.id {
+            renameRow(folder)
+                .xpStartFrame(id)
+                .background(slotReporter(index))
+        } else {
+            pinnedContent(cell, lit: lit(id) || flyoutLit(cell) || dropLit(cell))
+                .opacity(pinDrag?.id == cell.id ? XPValues.startDragSourceOpacity : 1)
+                .xpStartFrame(id)
+                .background(slotReporter(index))
+                .onHover { hover(id, $0, flyout: cell.flyout) }
+                .onTapGesture {
+                    switch cell {
+                    case .app(let app): onLaunch(app)
+                    case .folder(let folder): requestFlyout(.folder(folder.id))
+                    }
+                }
+                .highPriorityGesture(pinDragGesture(cell))
+                .contextMenu {
+                    switch cell {
+                    case .app(let app): itemMenu(app)
+                    case .folder(let folder): folderMenu(folder)
+                    }
+                }
+        }
+    }
+
+    private func pinnedContent(_ cell: XPStartCell, lit: Bool) -> XPStartItem {
+        switch cell {
+        case .app(let app):
+            return XPStartItem(icon: library.icon(for: app.url), title: app.name, bold: true, lit: lit)
+        case .folder(let folder):
+            return XPStartItem(icon: Self.folderIcon, title: Self.folderName(folder), bold: true, lit: lit, arrow: true)
+        }
+    }
+
+    /// 資料夾改名：名稱換成 XP 文字框，Return / 點別處結束
+    private func renameRow(_ folder: StartFolder) -> some View {
+        HStack(spacing: XPValues.startItemIconGap) {
+            Image(nsImage: Self.folderIcon).resizable().interpolation(.high)
+                .frame(width: XPValues.startLeftIconSize, height: XPValues.startLeftIconSize)
+            TextField("資料夾名稱", text: Binding(
+                get: { folder.name },
+                set: { catalog.renameStartFolder(folder.id, to: $0) }
+            ))
+            .font(XPFont.ui(XPValues.uiFontSize, bold: true))
+            .focused($renameFocused)
+            .onSubmit { endRename() }
+            .xpTextFieldFrame()
+        }
+        .padding(.horizontal, XPValues.startItemPaddingH)
+        .frame(height: XPValues.startLeftItemHeight)
+    }
+
+    private func slotReporter(_ index: Int) -> some View {
+        GeometryReader { g in
+            Color.clear.preference(key: XPPinSlotsKey.self, value: [index: g.frame(in: .named(Self.space))])
+        }
+    }
+
+    /// 拖曳中跟著指標走的那一列（只上下移，同 XP 清單）
+    @ViewBuilder
+    private var liftedRow: some View {
+        if let drag = pinDrag,
+           let cell = pinnedCells.first(where: { $0.id == drag.id }),
+           let slot = pinSlots.values.first {
+            pinnedContent(cell, lit: true)
+                .frame(width: slot.width, height: slot.height)
+                .opacity(XPValues.startDragLiftedOpacity)
+                .offset(x: slot.minX, y: drag.location.y - drag.grab.height)
+                .allowsHitTesting(false)
+        }
+    }
+
+    /// 按住拖到別列上就換位置（照主版 `pinDragGesture` 的資料流：`moveStartGridItem` 即時重排）；
+    /// App 拖到資料夾列中段 → 那個資料夾反白，放開就移進資料夾（加進資料夾、從已固定拿掉）
+    private func pinDragGesture(_ cell: XPStartCell) -> some Gesture {
+        DragGesture(minimumDistance: 4, coordinateSpace: .named(Self.space))
+            .onChanged { value in
+                let cells = pinnedCells
+                if pinDrag == nil {
+                    hoverToken &+= 1
+                    closeFlyout()
+                    let origin = cells.firstIndex { $0.id == cell.id }.flatMap { pinSlots[$0]?.origin } ?? .zero
+                    pinDrag = PinDrag(id: cell.id,
+                                      grab: CGSize(width: value.startLocation.x - origin.x,
+                                                   height: value.startLocation.y - origin.y),
+                                      location: value.location)
+                } else {
+                    pinDrag?.location = value.location
+                }
+                let y = value.location.y
+                guard let (target, row) = pinSlots.first(where: { y >= $0.value.minY && y < $0.value.maxY }),
+                      cells.indices.contains(target), cells[target].id != cell.id else {
+                    dropFolder = nil
+                    return
+                }
+                if case .app = cell, case .folder(let folder) = cells[target],
+                   XPStartMenuLayout.dropsIntoFolder(pointerY: y, row: row) {
+                    dropFolder = folder.id
+                    return
+                }
+                dropFolder = nil
+                catalog.moveStartGridItem(cell.id, to: cells[target].id)
+            }
+            .onEnded { _ in
+                if let folderID = dropFolder, case .app(let app) = cell {
+                    catalog.addToStartFolder(folderID, app.pinned)
+                    catalog.unpinFromStart(app.bundleID)
+                    TTLog("XP start 拖進資料夾 \(app.bundleID) → \(folderID)")
+                } else if pinDrag != nil {
+                    TTLog("XP start 拖曳排序 → \(catalog.startGridKeys())")
+                }
+                dropFolder = nil
+                pinDrag = nil
+            }
+    }
+
+    @ViewBuilder
+    private func folderMenu(_ folder: StartFolder) -> some View {
+        Button("開啟") { requestFlyout(.folder(folder.id)) }
+        Button("重新命名") { startRename(folder.id) }
+        Button("放到工作列") { catalog.addTaskbarWidget(.folder(folder.id), slot: .afterBar) }
+            .disabled(!TaskbarWidgetList.canAdd(.folder(folder.id), to: prefs.taskbarWidgets))
+        Divider()
+        Button("新增資料夾") { startRename(catalog.createStartFolder()) }
+        Button("移除資料夾") {
+            TTLog("XP start 移除資料夾 \(folder.id)")
+            catalog.deleteStartFolder(folder.id)
+        }
+    }
+
+    private func startRename(_ id: UUID) {
+        closeFlyout()
+        renaming = id
+        TTLog("XP start 改名資料夾 \(id)")
+        // 下一拍再聚焦：文字框這一拍才剛換上去
+        DispatchQueue.main.async { renameFocused = true }
+    }
+
+    private func endRename() {
+        guard let id = renaming else { return }
+        TTLog("XP start 改名完成 \(id)：\(prefs.startFolders.first { $0.id == id }?.name ?? "")")
+        renaming = nil
+        renameFocused = false
+        DispatchQueue.main.async { searchFocused = true }
+    }
+
+    // MARK: 搜尋
+
+    /// 搜尋框：XP 沒有，做成 XP 文字框（白底、1px `#7F9DB9`、聚焦無光暈）
+    private var searchBox: some View {
+        TextField("搜尋程式和系統設定", text: $model.query)
+            .font(XPFont.ui(XPValues.uiFontSize))
+            .focused($searchFocused)
+            .xpTextFieldFrame()
+            .padding(.horizontal, XPValues.startSearchPaddingH)
+            .xpStartFrame("search")
+    }
+
+    /// 搜尋模式的左欄：結果（沒打字時是「建議」）+「網頁」列。選中 = 反白；滑過就把選中移過去（同 XP 選單）
+    private var searchList: some View {
+        let items = model.listed
+        return Group {
+            if items.isEmpty && !model.hasWebRow {
+                Text(library.apps.isEmpty ? "正在建立程式索引…"
+                     : model.query.isEmpty ? "輸入名稱開始搜尋。" : "沒有找到「\(model.query)」")
+                    .font(XPFont.ui(XPValues.uiFontSize))
+                    .foregroundStyle(XPTheme.color(XPValues.startLeftSubtitle))
+                    .padding(XPValues.startItemPaddingH)
+            } else {
+                ScrollViewReader { proxy in
+                    ScrollView(.vertical, showsIndicators: false) {
+                        VStack(spacing: 0) {
+                            if !items.isEmpty { listHeader(model.query.isEmpty ? "建議" : "程式") }
+                            ForEach(Array(items.enumerated()), id: \.element.id) { i, app in
+                                XPStartItem(icon: library.icon(for: app.url), title: app.name,
+                                            lit: i == model.selection,
+                                            iconSize: XPValues.startResultIconSize,
+                                            height: XPValues.startResultItemHeight)
+                                    .id(app.id)
+                                    .xpStartFrame("result:\(i)")
+                                    .onHover { if $0 { model.selection = i } }
+                                    .onTapGesture { onLaunch(app) }
+                                    .contextMenu { itemMenu(app) }
+                            }
+                            if model.hasWebRow {
+                                listHeader("網頁")
+                                webRow(selected: model.selection == items.count)
+                                    .id(Self.webRowID)
+                                    .xpStartFrame("web")
+                                    .onHover { if $0 { model.selection = items.count } }
+                                    .onTapGesture(perform: onOpenWeb)
+                                    .xpTooltip("按 Tab 切換 Google 搜尋 / AI Mode", id: "xpStartWeb")
+                            }
+                        }
+                    }
+                    .onChange(of: model.selection) { _, index in
+                        if items.indices.contains(index) {
+                            proxy.scrollTo(items[index].id)
+                        } else if index == items.count, model.hasWebRow {
+                            proxy.scrollTo(Self.webRowID)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private static let webRowID = "xpStartMenu.web"
+
+    private func listHeader(_ title: String) -> some View {
+        Text(title)
+            .font(XPFont.ui(XPValues.uiFontSize, bold: true))
+            .foregroundStyle(XPTheme.color(XPValues.startLeftSubtitle))
+            .padding(.horizontal, XPValues.startItemPaddingH)
+            .padding(.vertical, XPValues.startSeparatorPaddingV)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// 「網頁」列：拿搜尋詞去 Google 搜尋 / AI Mode（Tab 切換，同主版）
+    private func webRow(selected: Bool) -> some View {
+        let q = model.query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = model.webMode == .google ? "在 Google 搜尋「\(q)」" : "向 AI Mode 提問「\(q)」"
+        return HStack(spacing: XPValues.startItemIconGap) {
+            Image(systemName: model.webMode.symbol)
+                .font(.system(size: XPValues.startBottomGlyphSize))
+                .frame(width: XPValues.startResultIconSize, height: XPValues.startResultIconSize)
+            Text(title)
+                .font(XPFont.ui(XPValues.uiFontSize))
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(XPTheme.color(selected ? XPValues.selectionText : XPValues.menuText))
+        .padding(.horizontal, XPValues.startItemPaddingH)
+        .frame(height: XPValues.startResultItemHeight)
+        .background(selected ? XPTheme.selection : Color.clear)
+        .contentShape(Rectangle())
+        .transaction { $0.animation = nil }
+    }
+
+    // MARK: - 右欄
+
+    private var rightColumn: some View {
+        VStack(spacing: 0) {
+            rightItem("我的文件", icon: Self.dirIcon(.documentDirectory), bold: true) { Self.openDir(.documentDirectory) }
+            rightItem("我的圖片", icon: Self.dirIcon(.picturesDirectory), bold: true) { Self.openDir(.picturesDirectory) }
+            rightItem("我的音樂", icon: Self.dirIcon(.musicDirectory), bold: true) { Self.openDir(.musicDirectory) }
+            rightItem("下載", icon: Self.dirIcon(.downloadsDirectory)) { Self.openDir(.downloadsDirectory) }
+            // 我的電腦 → /Volumes：列出所有磁碟，最接近 XP 的「我的電腦」，不需要自動化權限
+            rightItem("我的電腦", icon: Self.computerIcon, bold: true) {
+                NSWorkspace.shared.open(URL(fileURLWithPath: "/Volumes"))
+            }
+            XPStartSeparator(color: XPTheme.color(XPValues.startRightSeparator))
+            rightItem("控制台", icon: Self.settingsIcon) {
+                if let url = URL(string: "x-apple.systempreferences:") { NSWorkspace.shared.open(url) }
+            }
+            rightItem("搜尋", icon: Self.searchIcon, dismiss: false, action: onWebSearch)
+            rightItem("Xtopbar 設定", icon: NSApp.applicationIconImage, dismiss: false, action: onSettings)
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, XPValues.startColumnPaddingV)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(XPTheme.color(XPValues.startRightFill))
+        .overlay(alignment: .leading) {
+            Rectangle().fill(XPTheme.color(XPValues.startRightDivider)).frame(width: 1)
+        }
+    }
+
+    /// 右欄一列：點了先收起選單再做事（`onWebSearch` / `onSettings` 自己會收，`dismiss` 傳 false）
+    private func rightItem(_ title: String, icon: NSImage, bold: Bool = false, dismiss: Bool = true,
+                           action: @escaping () -> Void) -> some View {
+        let id = "right:" + title
+        return XPStartItem(icon: icon, title: title, bold: bold, lit: lit(id),
+                           iconSize: XPValues.startRightIconSize, height: XPValues.startRightItemHeight,
+                           textColor: XPValues.startRightText)
+            .xpStartFrame(id)
+            .onHover { hover(id, $0) }
+            .onTapGesture {
+                TTLog("XP start 右欄 \(title)")
+                if dismiss { onDismiss() }
+                action()
+            }
+    }
+
+    private static func dirURL(_ d: FileManager.SearchPathDirectory) -> URL {
+        FileManager.default.urls(for: d, in: .userDomainMask)[0]
+    }
+
+    private static func openDir(_ d: FileManager.SearchPathDirectory) { NSWorkspace.shared.open(dirURL(d)) }
+
+    private static func dirIcon(_ d: FileManager.SearchPathDirectory) -> NSImage {
+        NSWorkspace.shared.icon(forFile: dirURL(d).path)
+    }
+
+    private static let folderIcon = NSWorkspace.shared.icon(for: .folder)
+    private static let computerIcon = NSImage(named: NSImage.computerName) ?? NSWorkspace.shared.icon(for: .volume)
+    private static let settingsIcon: NSImage = {
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.systempreferences")
+        else { return NSWorkspace.shared.icon(for: .application) }
+        return NSWorkspace.shared.icon(forFile: url.path)
+    }()
+    /// 搜尋：借 Spotlight 的放大鏡圖示（XP 是放大鏡）
+    private static let searchIcon = NSWorkspace.shared.icon(forFile: "/System/Library/CoreServices/Spotlight.app")
+
+    // MARK: - 底列
+
+    private var bottomBar: some View {
+        HStack(spacing: XPValues.startBottomGap) {
+            XPStartNowPlaying(nowPlaying: nowPlaying, prefs: prefs)
+            XPStartBottomButton(action: {
+                TTLog("XP start 登出")
+                onDismiss()
+                XPPower.logOut()
+            }) { XPStartPowerLabel(kind: .logOff) }
+                .xpStartFrame("logOff")
+                .onHover { hover("logOff", $0) }
+            XPStartBottomButton(action: {
+                TTLog("XP start 電腦關機")
+                onDismiss()
+                XPPower.shutDownDialog()
+            }) { XPStartPowerLabel(kind: .shutDown) }
+                .xpStartFrame("shutDown")
+                .onHover { hover("shutDown", $0) }
+        }
+        .padding(.horizontal, XPValues.startBottomPaddingH)
+        .frame(height: XPValues.startBottomHeight)
+        .frame(maxWidth: .infinity)
+        .background(XPTheme.startBottom)
+    }
+
+    // MARK: - 反白 / 滑過 / 層疊選單
+
+    private func lit(_ id: String) -> Bool { hovered == id && pinDrag == nil }
+
+    private func flyoutLit(_ cell: XPStartCell) -> Bool {
+        cell.flyout != nil && cell.flyout == presentedFlyout
+    }
+
+    private func dropLit(_ cell: XPStartCell) -> Bool {
+        if case .folder(let folder) = cell { return dropFolder == folder.id }
+        return false
+    }
+
+    /// 指標進出某一列。停 0.4s：是層疊列就開它；別的列就把開著的層疊選單收起（同 XP）
+    private func hover(_ id: String, _ inside: Bool, flyout: XPFlyoutKind? = nil) {
+        guard inside else {
+            if hovered == id {
+                hovered = nil
+                hoverToken &+= 1
+            }
+            return
+        }
+        hovered = id
+        hoverToken &+= 1
+        guard pinDrag == nil, renaming == nil else { return }
+        if let flyout {
+            guard presentedFlyout != flyout else { return }
+        } else if presentedFlyout == nil {
+            return
+        }
+        let token = hoverToken
+        DispatchQueue.main.asyncAfter(deadline: .now() + XPValues.startFlyoutHoverDelay) {
+            guard hoverToken == token, hovered == id else { return }
+            if let flyout { requestFlyout(flyout) } else { closeFlyout() }
+        }
+    }
+
+    /// 開某個層疊選單：錨點取那一列的螢幕位置
+    private func requestFlyout(_ kind: XPFlyoutKind) {
+        let id: String
+        switch kind {
+        case .allPrograms: id = "allPrograms"
+        case .folder(let folderID): id = "pin:" + AppCatalog.startFolderKey(folderID)
+        }
+        openFlyout(kind, anchor: screenRect(id) ?? .zero)
+    }
+
+    /// 給 Task 9 的掛點：飛出層疊選單。
+    /// - Parameter anchor: 觸發那一列的位置，**CG 螢幕座標**（主螢幕左上為原點、y 向下，
+    ///   與 `XPMenuLayout.origin` 的測試同一套；換 AppKit 座標：`y = 主螢幕高 − anchor.maxY`）。
+    /// 狀態記在 `model.showAll` / `model.openFolder`：控制器的 Esc 先收層疊選單，再收開始選單（同主版）
+    func openFlyout(_ kind: XPFlyoutKind, anchor: CGRect) {
+        presentedFlyout = kind
+        switch kind {
+        case .allPrograms:
+            if model.openFolder != nil { model.openFolder = nil }
+            if !model.showAll { model.showAll = true }
+        case .folder(let id):
+            if model.showAll { model.showAll = false }
+            if model.openFolder != id { model.openFolder = id }
+        }
+        TTLog("XP flyout open \(kind) anchor=\(Int(anchor.minX)),\(Int(anchor.minY)),\(Int(anchor.width)),\(Int(anchor.height))")
+    }
+
+    private func closeFlyout() {
+        guard presentedFlyout != nil || model.showAll || model.openFolder != nil else { return }
+        if model.showAll { model.showAll = false }
+        if model.openFolder != nil { model.openFolder = nil }
+        flyoutDidClose()
+    }
+
+    private func flyoutDidClose() {
+        guard let kind = presentedFlyout else { return }
+        presentedFlyout = nil
+        TTLog("XP flyout close \(kind)")
+    }
+
+    /// 每次開選單（控制器 `reset()` 會 +1 `focusToken`）：清掉上次的狀態、焦點回搜尋框
+    private func menuDidOpen() {
+        hovered = nil
+        hoverToken &+= 1
+        presentedFlyout = nil
+        // 拖到一半選單被關掉時手勢不會走 onEnded，重新打開時清掉
+        pinDrag = nil
+        dropFolder = nil
+        renaming = nil
+        // 下一拍再聚焦：面板剛 makeKey，同一拍裡設焦點有時不生效
+        DispatchQueue.main.async {
+            searchFocused = true
+            if let q = Self.debugQuery { model.query = q }
+        }
+        // 等開場動畫與排版落定再記一次各列位置（待滑鼠驗收的腳本用）
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { logFrames() }
+    }
+
+    // MARK: - 座標
+
+    /// 視窗座標（原點左上）→ CG 螢幕座標（主螢幕左上為原點、y 向下）
+    private func screenRect(_ id: String) -> CGRect? {
+        guard let r = frames[id], let window else { return nil }
+        let top = NSScreen.screens.first?.frame.maxY ?? 0
+        return CGRect(x: window.frame.minX + r.minX, y: top - window.frame.maxY + r.minY,
+                      width: r.width, height: r.height)
+    }
+
+    private func logFrames() {
+        guard let window, window.isVisible else { return }
+        var out: [String: CGRect] = [:]
+        for id in frames.keys { out[id] = screenRect(id) }
+        XPStartFrameLog.note(out)
+    }
+
+    // MARK: - 資料
+
+    /// 已固定清單：App 和資料夾按統一順序混排（解析不到的 App 跳過），同主版 `pinnedCells`
+    private var pinnedCells: [XPStartCell] {
+        let apps = Dictionary(resolved(prefs.startPins).map { ($0.bundleID, $0) }, uniquingKeysWith: { a, _ in a })
+        let folders = Dictionary(prefs.startFolders.map { (AppCatalog.startFolderKey($0.id), $0) },
+                                 uniquingKeysWith: { a, _ in a })
+        return catalog.startGridKeys().compactMap { key in
+            folders[key].map(XPStartCell.folder) ?? apps[key].map(XPStartCell.app)
+        }
+    }
+
+    /// 最近使用（`prefs.recentApps`），已固定的不重複列
+    private func recentApps(limit: Int) -> [LibraryApp] {
+        let pinned = Set(prefs.startPins.map(\.bundleID))
+        return XPStartMenuLayout.recentIDs(prefs.recentApps, pinned: pinned, limit: limit,
+                                           resolvable: { library.app(bundleID: $0) != nil })
+            .compactMap { library.app(bundleID: $0) }
+    }
+
+    /// 固定項 → App。App 被刪掉的不顯示，但仍留在偏好裡（同主版 `resolved`）
+    private func resolved(_ pins: [PinnedApp]) -> [LibraryApp] {
+        pins.compactMap { pin -> LibraryApp? in
+            if let app = library.app(bundleID: pin.bundleID) { return app }
+            if FileManager.default.fileExists(atPath: pin.path) {
+                return LibraryApp(bundleID: pin.bundleID, url: pin.url,
+                                  name: AppNames.localized(url: pin.url) ?? pin.name)
+            }
+            return nil
+        }
+    }
+
+    private static func folderName(_ folder: StartFolder) -> String {
+        folder.name.isEmpty ? "未命名" : folder.name
+    }
+
+    // MARK: - 右鍵選單（Task 10 換成 XP 平面選單前暫用系統選單；內容同主版）
+
+    @ViewBuilder
+    private func itemMenu(_ app: LibraryApp) -> some View {
+        Button("開啟") { onLaunch(app) }
+        // 系統設定面板不是 App：不能固定、不能進資料夾
+        if !app.isSettingsPane { appMenu(app) }
+    }
+
+    @ViewBuilder
+    private func appMenu(_ app: LibraryApp) -> some View {
+        let profiles = BrowserProfiles.profiles(for: app.bundleID)
+        if !profiles.isEmpty {
+            Menu("開啟設定檔") {
+                ForEach(profiles) { profile in
+                    Button(profile.name) { onOpenProfile(app, profile) }
+                }
+            }
+        }
+        Divider()
+        if prefs.startPins.contains(where: { $0.bundleID == app.bundleID }) {
+            Button("從開始選單取消固定") { catalog.unpinFromStart(app.bundleID) }
+        } else {
+            Button("固定到開始選單") { catalog.pinToStart(app.pinned) }
+        }
+        if prefs.dockPins.contains(where: { $0.bundleID == app.bundleID }) {
+            Button("從工作列取消固定") { catalog.unpinFromDock(app.bundleID) }
+        } else {
+            Button("固定到工作列") { catalog.pinToDock(app.pinned) }
+        }
+        Menu("加入資料夾") {
+            ForEach(prefs.startFolders) { folder in
+                Toggle(folder.name, isOn: Binding(
+                    get: { catalog.folderContains(folder.id, app.bundleID) },
+                    set: { on in
+                        if on { catalog.addToStartFolder(folder.id, app.pinned) }
+                        else { catalog.removeFromStartFolder(folder.id, app.bundleID) }
+                    }
+                ))
+            }
+            if !prefs.startFolders.isEmpty { Divider() }
+            Button("新增資料夾") {
+                let id = catalog.createStartFolder(with: app.pinned)
+                // 搜尋中就原地建好；首頁才直接就地改名
+                if !model.searching { startRename(id) }
+            }
+        }
+        Divider()
+        if prefs.searchHiddenApps[app.bundleID] != nil {
+            Button("在搜尋結果中顯示") { prefs.searchHiddenApps.removeValue(forKey: app.bundleID) }
+        } else {
+            Button("從搜尋結果隱藏") { prefs.searchHiddenApps[app.bundleID] = app.name }
+        }
+        Button("在 Finder 中顯示") { NSWorkspace.shared.activateFileViewerSelecting([app.url]) }
+    }
+}
+
+/// 已固定清單的一列：App 或資料夾（id 同 `AppCatalog.startGridKeys` 的 key）
+enum XPStartCell: Identifiable {
+    case app(LibraryApp)
+    case folder(StartFolder)
+
+    var id: String {
+        switch self {
+        case .app(let app): return app.bundleID
+        case .folder(let folder): return AppCatalog.startFolderKey(folder.id)
+        }
+    }
+
+    /// 資料夾列會飛出層疊選單
+    var flyout: XPFlyoutKind? {
+        if case .folder(let folder) = self { return .folder(folder.id) }
+        return nil
+    }
+}
