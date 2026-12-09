@@ -1411,6 +1411,8 @@ final class TabBarController: TabBarHost {
         startMenu.close(animated: animated)
     }
 
+    var isStartMenuOpen: Bool { startMenu.isVisible }
+
     func toggleStartMenu() {
         toggleStartMenu(search: false)
     }

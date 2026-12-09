@@ -192,6 +192,15 @@ final class TabBarFleet {
         if search { target.toggleStartSearch() } else { target.toggleStartMenu() }
     }
 
+    /// 任一条上的开始菜单开着（捏合手势用：已开着就不再 toggle）
+    var isStartMenuOpen: Bool { controllers.contains { $0.isStartMenuOpen } }
+
+    var isMissionControlActive: Bool { missionControl.isActive }
+
+    func closeStartMenus() {
+        controllers.forEach { $0.closeStartMenu() }
+    }
+
     func toggleWebSearch() {
         guard !missionControl.isActive else { return }
         for controller in controllers { controller.closeStartMenu(animated: false) }

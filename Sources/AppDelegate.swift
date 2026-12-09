@@ -104,6 +104,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .sink { on in DoubleTapModifier.shared.setEnabled(on) }
             .store(in: &cancellables)
 
+        // 触控板四／五指捏合：打开设定的面板，张开手指收起。开关 / 手指数改了即时套用
+        PinchGesture.shared.setUp(fleet: fleet)
+        Preferences.shared.$pinchEnabled
+            .combineLatest(Preferences.shared.$pinchMinFingers)
+            .removeDuplicates { $0 == $1 }
+            .receive(on: RunLoop.main)
+            .sink { enabled, fingers in PinchGesture.shared.apply(enabled: enabled, minFingers: fingers) }
+            .store(in: &cancellables)
+
         // 表情 / 符号资料和选择器界面趁空闲先备好，第一次按快捷键不用等
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
             EmojiPickerController.warmUp()
@@ -120,6 +129,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if CommandLine.arguments.contains("--start-menu") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
                 fleet.toggleStartMenu()
+            }
+        }
+
+        // 调试用：`--test-pinch` 把捏合手势的框架 / 装置 / 系统手势 / 偏好状态写进日志
+        if CommandLine.arguments.contains("--test-pinch") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+                PinchGesture.shared.diagnose()
             }
         }
 
