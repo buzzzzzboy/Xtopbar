@@ -121,6 +121,8 @@ final class AppCatalog: ObservableObject {
     /// 「背景執行」资料夹：在跑、但一扇窗口都没有的 App（「只顯示有視窗的 App」关着时才有）。
     /// 不上条，收进跟在条尾巴后面的小资料夹（见 BackgroundFolderController）
     @Published private(set) var backgroundApps: [AppEntry] = []
+    /// XP 通知區的 « 鈕展開了沒：展開時 `backgroundApps` 的 16pt 圖示從通知區往左長出來（按鈕區跟著讓位）
+    @Published var trayExpanded = false
     /// 面板实际可用宽度（由控制器算好后回填，视图据此布局）
     @Published var barWidth: CGFloat = 600
 
@@ -558,7 +560,7 @@ final class AppCatalog: ObservableObject {
 
         let collected = collect(attention: attention)
         let newGroups = expandXPWindows(group(pinned: collected.pinned, running: collected.running),
-                                        hasBackground: !collected.background.isEmpty)
+                                        backgroundCount: collected.background.count)
         let newBackground = sorted(collected.background)
         let attentionTabs = Self.attentionTabs(in: newGroups, for: attention)
         // 条上有 Chromium 系浏览器就先在后台把设定档读好（节流，非浏览器直接跳过）
@@ -612,7 +614,10 @@ final class AppCatalog: ObservableObject {
     private static let dragThreshold: CGFloat = 4
 
     /// 鼠标按住标签中（按下还没抬起 / 正在拖）：控制器据此暂停自动隐藏
-    var isPressing: Bool { pressedEntry != nil || resizeStart != nil || pressedTabID == Self.webSearchButtonID }
+    var isPressing: Bool {
+        pressedEntry != nil || resizeStart != nil
+            || pressedTabID == Self.webSearchButtonID || pressedTabID == Self.trayChevronID
+    }
 
     /// 按住（还没拖）的标签 id：Liquid Glass 主题的药丸跟过去、变成放大镜
     @Published private(set) var pressedTabID: String?
@@ -666,6 +671,7 @@ final class AppCatalog: ObservableObject {
             host?.toggleWebSearch()
             return true
         }
+        if handleTrayPress(at: point) { return true }
         if let (widget, part) = widgetHit(at: point) {
             host?.pressWidget(widget, part: part)
             return true
@@ -753,7 +759,8 @@ final class AppCatalog: ObservableObject {
         NSCursor.arrow.set()
     }
 
-    private func entry(at point: NSPoint) -> AppEntry? {
+    /// 指標下的 App 按鈕 / 快速啟動項（右鍵選單也用它找對象）
+    func entry(at point: NSPoint) -> AppEntry? {
         // XP：按鈕區捲動時，捲出可視區的按鈕命中區域會疊到快速啟動 / 通知區上，只認可視區裡的
         let area = tabFrames[Self.xpButtonAreaID]
         for group in groups {
@@ -1426,13 +1433,13 @@ extension AppCatalog {
     /// XP 版的展開：快速啟動組原樣返回（不展開視窗）；按鈕區那組照 XP 演算法展開
     /// （先等寬縮窄、縮到最小才合併，見 `TaskbarLayout.expandXP`）。
     /// 沒有輔助使用權限拿不到單扇視窗：每個 App 一顆按鈕，寬度照樣算
-    func expandXPWindows(_ base: [AppGroup], hasBackground: Bool) -> [AppGroup] {
+    func expandXPWindows(_ base: [AppGroup], backgroundCount: Int) -> [AppGroup] {
         let prefs = Preferences.shared
         let overrides = prefs.groupingOverrides
         let scope = screenScope
         let byPID = WindowBridge.isTrusted ? WindowPresence.shared.windowsByPID : [:]
         let quickLaunchCount = base.first { $0.category == .pinned }?.entries.count ?? 0
-        let available = xpAvailableWidth(quickLaunchCount: quickLaunchCount, hasBackground: hasBackground)
+        let available = xpAvailableWidth(quickLaunchCount: quickLaunchCount, backgroundCount: backgroundCount)
         // 各 App 這塊屏上的「前台那扇」：同 expandWindows
         var front: [pid_t: CGWindowID] = [:]
         return base.map { g in
@@ -1479,11 +1486,11 @@ extension AppCatalog {
     }
 
     /// 按鈕區可用寬（未縮放的 pt）= 條上限寬 − 開始鈕 − 快速啟動列 − 快速啟動後面的小工具 − 通知區 − 條兩端
-    func xpAvailableWidth(quickLaunchCount: Int, hasBackground: Bool) -> CGFloat {
+    func xpAvailableWidth(quickLaunchCount: Int, backgroundCount: Int) -> CGFloat {
         let scale = max(TTLayout.scale, 0.1)
         return maxBarWidth / scale - XPValues.startButtonWidth
             - Self.xpQuickLaunchWidth(itemCount: quickLaunchCount) - xpLeadingWidgetsWidth
-            - xpTrayWidth(hasBackground: hasBackground) - XPValues.barSidePadding
+            - xpTrayWidth(backgroundCount: backgroundCount) - XPValues.barSidePadding
     }
 
     /// 快速啟動列寬（未縮放）= 項數 × 格寬 + 尾端網頁搜尋鈕一格（設定關掉搜尋鈕就不算）+ 左右留白
@@ -1501,28 +1508,100 @@ extension AppCatalog {
         Self.xpQuickLaunchWidth(itemCount: groups.first { $0.category == .pinned }?.entries.count ?? 0)
     }
 
+    /// 某一區（快速啟動後面 / 通知區）要畫的小工具，畫面與估寬共用這一份
+    static func xpWidgets(in zone: XPWidgetZone) -> [TaskbarWidget] {
+        XPTrayLayout.widgets(TaskbarWidgets.current(hasTabs: true), in: zone)
+    }
+
+    /// 一區小工具佔的寬（未縮放）：每顆估寬 + 後面一道 `trayIconSpacing`
+    static func xpWidgetsWidth(_ widgets: [TaskbarWidget]) -> CGFloat {
+        widgets.reduce(0) { $0 + TaskbarWidgets.baseWidth($1) + XPValues.trayIconSpacing }
+    }
+
     /// 快速啟動列後面的小工具（主版「開始按鈕左邊」「開始與搜尋之間」「搜尋右邊」「工作列開頭」四格）佔的寬
-    var xpLeadingWidgetsWidth: CGFloat {
-        let w = TaskbarWidgets.current(hasTabs: true)
-        return (w.leftOuter + w.barLeading).reduce(0) { $0 + TaskbarWidgets.baseWidth($1) + XPValues.trayIconSpacing }
+    var xpLeadingWidgetsWidth: CGFloat { Self.xpWidgetsWidth(Self.xpWidgets(in: .afterQuickLaunch)) }
+
+    /// 通知區寬（未縮放）：左緣兩條線 + 左右內距 + « 鈕（有背景 App 時）+ 展開的背景 App 圖示
+    /// + 通知區小工具（主版「工作列結尾」「工作列右邊」）+ 時鐘。畫法見 `XPTray`，兩邊要一起改
+    var xpTrayWidth: CGFloat { xpTrayWidth(backgroundCount: backgroundApps.count) }
+
+    func xpTrayWidth(backgroundCount: Int) -> CGFloat {
+        let step = XPValues.trayIconSize + XPValues.trayIconSpacing
+        let chevron = backgroundCount > 0 ? XPValues.trayChevronSize + XPValues.trayIconSpacing : 0
+        let icons = trayExpanded ? CGFloat(backgroundCount) * step : 0
+        return XPValues.trayBasePadding + chevron + icons
+            + Self.xpWidgetsWidth(Self.xpWidgets(in: .tray)) + Self.xpClockWidth
     }
 
-    /// 通知區寬（未縮放）：基本內距 + 時鐘 + 通知區小工具（主版「工作列結尾」「工作列右邊」）+ « 鈕（有背景 App 時）
-    var xpTrayWidth: CGFloat { xpTrayWidth(hasBackground: !backgroundApps.isEmpty) }
-
-    func xpTrayWidth(hasBackground: Bool) -> CGFloat {
-        let w = TaskbarWidgets.current(hasTabs: true)
-        let widgets = (w.barTrailing + w.afterBar)
-            .reduce(0) { $0 + TaskbarWidgets.baseWidth($1) + XPValues.trayIconSpacing }
-        let chevron = hasBackground ? XPValues.trayChevronSize + XPValues.trayIconSpacing : 0
-        return XPValues.trayBasePadding + Self.xpClockWidth + widgets + chevron
-    }
-
-    /// 時鐘估寬：最寬的「下午 00:00」用 Tahoma 11 量（中文字形由系統補字）
+    /// 時鐘估寬：最寬的「下午 00:00」用畫的那個字型（Tahoma 11 + 中文 cascade）量
     static var xpClockWidth: CGFloat {
-        let font = NSFont(name: XPValues.latinFontFamily, size: XPValues.uiFontSize)
-            ?? .systemFont(ofSize: XPValues.uiFontSize)
+        let font = XPFont.nsFont(family: XPValues.latinFontFamily, size: XPValues.uiFontSize, bold: false)
         return ceil(("下午 00:00" as NSString).size(withAttributes: [.font: font]).width)
+    }
+
+    // MARK: 通知區（« 背景 App、時鐘）
+
+    /// 通知區 « 鈕、時鐘在命中區域表裡的保留 id；背景 App 圖示是 `bg:<pid>`
+    nonisolated static let trayChevronID = "__xp_tray__"
+    nonisolated static let clockID = "__xp_clock__"
+    nonisolated static let backgroundPrefix = "bg:"
+    nonisolated static func backgroundID(_ pid: pid_t) -> String { backgroundPrefix + "\(pid)" }
+
+    /// 指標下的背景 App 圖示（« 展開時才有命中區域）
+    func backgroundEntry(at point: NSPoint) -> AppEntry? {
+        guard trayExpanded else { return nil }
+        return backgroundApps.first { tabFrames[Self.backgroundID($0.pid)]?.contains(point) == true }
+    }
+
+    /// 通知區的按下：« → 展開 / 收合；背景 App 圖示 → 叫到前面；時鐘單擊不做事、雙擊開「日期與時間」。
+    /// 命中就吃掉這次按下（回 true）
+    func handleTrayPress(at point: NSPoint) -> Bool {
+        if !backgroundApps.isEmpty, tabFrames[Self.trayChevronID]?.contains(point) == true {
+            setPressedTab(Self.trayChevronID)
+            host?.toggleTray()
+            return true
+        }
+        if let bg = backgroundEntry(at: point) {
+            TTLog("tray 背景 App \(bg.appID) pid=\(bg.pid) → activatePID")
+            activatePID(bg.pid)
+            return true
+        }
+        if tabFrames[Self.clockID]?.contains(point) == true {
+            if NSApp.currentEvent?.clickCount == 2 {
+                TTLog("tray 時鐘雙擊 → 日期與時間")
+                if let url = URL(string: "x-apple.systempreferences:com.apple.Date-Time-Settings.extension") {
+                    NSWorkspace.shared.open(url)
+                }
+            }
+            return true
+        }
+        return false
+    }
+
+    /// 調試自檢（`--test-pins`）：通知區估寬（`xpTrayWidth`）和畫出來的命中區域對得上
+    func diagnoseXPTray() {
+        let scale = TTLayout.scale
+        let ids = tabFrames.keys.filter {
+            $0 == Self.trayChevronID || $0 == Self.clockID || $0.hasPrefix(Self.backgroundPrefix)
+        } + Self.xpWidgets(in: .tray).map(\.hitID)
+        TTLog("自檢 XP 通知區：條寬 \(barWidth)、估寬 \(xpTrayWidth)×\(scale)、展開 \(trayExpanded)、"
+              + "背景 App \(backgroundApps.map(\.appID))")
+        guard let area = tabFrames[Self.xpButtonAreaID], let clock = tabFrames[Self.clockID] else {
+            TTLog("  trayFramesReported：缺按鈕區或時鐘的命中區域 → FAIL")
+            return
+        }
+        // 按鈕區右緣就是通知區左緣：條寬 − 估寬（取到半 pt）
+        let edgeOK = abs(area.maxX - (barWidth - xpTrayWidth * scale)) <= 1
+        TTLog("  trayStartsWhereButtonsEnd：按鈕區右緣 \(area.maxX) → \(edgeOK ? "PASS" : "FAIL")")
+        let clockOK = abs(clock.maxX + TTLayout.s(XPValues.traySidePadding) - barWidth) <= 1.5
+        TTLog("  clockEndsAtRightPadding：時鐘右緣 \(clock.maxX) → \(clockOK ? "PASS" : "FAIL")")
+        // 通知區裡每個東西都落在通知區（左緣兩條線之後）裡，沒被擠出左邊
+        let inside = ids.allSatisfy { (tabFrames[$0]?.minX ?? -1) >= area.maxX + XPValues.trayEdgeWidth - 0.5 }
+        TTLog("  trayItemsFitInside \(ids.count) 個 → \(inside ? "PASS" : "FAIL")")
+        let chevronOK = backgroundApps.isEmpty == (tabFrames[Self.trayChevronID] == nil)
+        let bgOK = backgroundApps.allSatisfy { (tabFrames[Self.backgroundID($0.pid)] != nil) == trayExpanded }
+        TTLog("  chevronOnlyWithBackgroundApps → \(chevronOK ? "PASS" : "FAIL")；"
+              + "backgroundIconsFollowExpanded → \(bgOK ? "PASS" : "FAIL")")
     }
 
     /// 調試自檢（`--test-pins`）：閃爍起點在需要注意期間不被 refresh 重設
@@ -1575,7 +1654,7 @@ extension AppCatalog {
         let quick = groups.first { $0.category == .pinned }?.entries ?? []
         let buttons = groups.first { $0.category == .other }?.entries ?? []
         TTLog("自檢 XP 分組：quickLaunch \(quick.map(\.id))")
-        TTLog("  expandXP 按鈕區（可用 \(Int(xpAvailableWidth(quickLaunchCount: quick.count, hasBackground: !backgroundApps.isEmpty)))，"
+        TTLog("  expandXP 按鈕區（可用 \(Int(xpAvailableWidth(quickLaunchCount: quick.count, backgroundCount: backgroundApps.count)))，"
               + "快速啟動 \(Int(xpQuickLaunchWidth))，通知區 \(Int(xpTrayWidth))）："
               + buttons.map { "\($0.id)@\(Int($0.buttonWidth))" + ($0.mergedCount > 0 ? "×\($0.mergedCount)" : "") }
                 .joined(separator: " "))

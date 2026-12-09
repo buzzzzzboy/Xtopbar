@@ -147,6 +147,19 @@ enum XPValues {
     static let trayBasePadding: CGFloat = traySidePadding * 2 + trayEdgeWidth
     static let trayClockText = "#FFFFFF"
     static let trayChevronSize: CGFloat = 16            // ≈ 待截圖校正（« 鈕 15–17；底色附錄未給）
+    /// « 鈕：圓形淺藍底、白色 « / »；hover 提亮 `hoverBrighten`、按下 `pressedBrightness`
+    static let trayChevronStops: Stops = [("#A6DCFF", 0), ("#4FB2F7", 0.5), ("#2B92E6", 1)]  // 附錄未給
+    static let trayChevronBorder: Tint = ("#FFFFFF", 0.55)  // 附錄未給
+    static let trayChevronText = "#FFFFFF"
+    static let trayChevronTooltip = "顯示隱藏的圖示"     // 繁中 XP 原文；展開時是「隱藏」
+    static let trayChevronTooltipExpanded = "隱藏"
+    /// 通知區小工具：白字主色、淡一點的次要字（「本月」、CPU 標籤）、超過 80% 的警示色、迷你橫條底
+    static let trayWidgetText = "#FFFFFF"
+    static let trayWidgetDimText: Tint = ("#FFFFFF", 0.8)   // 附錄未給
+    static let trayWidgetWarning = "#FFC34D"            // 附錄未給
+    static let trayWidgetBarTrack: Tint = ("#FFFFFF", 0.25)  // 附錄未給
+    static let trayWidgetBarFill: Tint = ("#FFFFFF", 0.85)   // 附錄未給
+    static let traySalaryIcon = "#4BA84B"               // 附錄未給：借開始鈕的綠
 
     /// 工作列左右兩端另外保留的水平空白。XP 開始鈕左邊直角貼齊螢幕、通知區貼齊右緣，
     /// 兩端都沒有留白，所以是 0；留著這個名稱是讓排版公式（Task 4）照主版的寫法扣掉它

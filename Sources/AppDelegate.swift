@@ -159,6 +159,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) { [catalog] in
                 catalog.diagnoseXPAttention()
             }
+            // XP 通知區：估寬和實際畫出來的命中區域對不對得上
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [catalog] in
+                catalog.diagnoseXPTray()
+            }
+        }
+
+        // 调试用：`--xp-tray-expanded` 启动后直接把通知区的 « 展开（不用滑鼠就能截展开的样子）
+        if CommandLine.arguments.contains("--xp-tray-expanded") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [catalog] in
+                catalog.trayExpanded = true
+                catalog.invalidateLayout()
+            }
         }
 
         // 调试用：`--xp-gallery` 开一个窗口把 XP 共用元件的每个状态并排画出来，截图对照设计附录

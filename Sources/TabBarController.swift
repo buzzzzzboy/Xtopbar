@@ -16,6 +16,8 @@ protocol TabBarHost: AnyObject {
     func dismissPreview()
     /// 按下工作列小工具（窗口层命中测试判出来的）
     func pressWidget(_ widget: TaskbarWidget, part: WidgetPart)
+    /// XP 通知区的 « 钮：展开 / 收合背景 App 图示
+    func toggleTray()
     /// 这扇窗口是不是条本身（浮窗判断「点外面收起」时把条上的小工具除外）
     func isBarWindow(_ window: NSWindow) -> Bool
 }
@@ -331,7 +333,11 @@ final class TabBarController: TabBarHost {
         // 资料夹有没有 / 收了几个变了：条让出（或收回）尾巴的位置，小方块跟着出现 / 消失
         catalog.$backgroundApps
             .receive(on: RunLoop.main)
-            .sink { [weak self] _ in self?.syncContent() }
+            .sink { [weak self] apps in
+                // XP：背景 App 走光了 « 钮跟着消失，下次出现从收合开始
+                if apps.isEmpty, self?.catalog.trayExpanded == true { self?.catalog.trayExpanded = false }
+                self?.syncContent()
+            }
             .store(in: &cancellables)
         folder.onOpen = { [weak self] in
             guard let self else { return }
@@ -1352,10 +1358,22 @@ final class TabBarController: TabBarHost {
                              anchor: anchor, barFrame: panel.frame)
             return true
         }
-        let reserved: Set<String> = [AppCatalog.startButtonID, AppCatalog.webSearchButtonID, AppCatalog.resizeHandleID]
-        guard let (id, rect) = catalog.tabFrames.first(where: { !reserved.contains($0.key) && $0.value.contains(point) }),
-              let entry = catalog.groups.lazy.flatMap(\.entries).first(where: { $0.id == id })
-        else { return false }
+        // XP 通知区展开的背景 App 图示：只有「結束」一项（Task 10 换成 XP 选单外观）
+        if let bg = catalog.backgroundEntry(at: point),
+           let rect = catalog.tabFrames[AppCatalog.backgroundID(bg.pid)] {
+            hidePreview()
+            closeStartMenu()
+            folderWidget.close(animated: false)
+            lastInteraction = Date()
+            let anchor = NSRect(x: panel.frame.minX + rect.minX, y: panel.frame.maxY - rect.maxY,
+                                width: rect.width, height: rect.height)
+            TTLog("tray 右键背景 App \(bg.appID) pid=\(bg.pid)")
+            taskbarMenu.show(items: [TaskbarMenuItem(title: "結束") { [catalog] in catalog.terminate(bg) }],
+                             anchor: anchor, barFrame: panel.frame)
+            return true
+        }
+        // 用 entry(at:) 找：命中区域表里还有按钮区范围、通知区这些保留 id，直接扫表可能先扫到它们
+        guard let entry = catalog.entry(at: point), let rect = catalog.tabFrames[entry.id] else { return false }
 
         hidePreview()
         closeStartMenu()
@@ -1449,6 +1467,15 @@ final class TabBarController: TabBarHost {
                                 width: r.width, height: r.height)
             folderWidget.toggle(folderID: id, anchor: anchor, barFrame: panel.frame)
         }
+    }
+
+    func toggleTray() {
+        catalog.trayExpanded.toggle()
+        TTLog("tray « \(catalog.trayExpanded ? "展開" : "收合")：\(catalog.backgroundApps.map(\.appID))")
+        hidePreview()
+        lastInteraction = Date()
+        // 通知区变宽 / 变窄：按钮区可用宽跟着变，重排一次
+        catalog.invalidateLayout()
     }
 
     func toggleWebSearch() {

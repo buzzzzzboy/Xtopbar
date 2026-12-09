@@ -675,5 +675,27 @@ check(XPFlash.isOrange(elapsed: 1.1), "flashThirdPhaseOrange")
 check(!XPFlash.isOrange(elapsed: 7.0), "flashLastNormalPhase")
 check(XPFlash.isOrange(elapsed: 7.5) && XPFlash.isOrange(elapsed: 100), "flashEndsSteadyOrange")
 
+// XPTrayLayout：主版六個小工具位置對應成 XP 的兩區；XPClockText：通知區時鐘與長日期
+check(XPTrayLayout.zone(.beforeStart) == .afterQuickLaunch && XPTrayLayout.zone(.barLeading) == .afterQuickLaunch,
+      "widgetsLeftGoAfterQuickLaunch")
+check(XPTrayLayout.zone(.barTrailing) == .tray && XPTrayLayout.zone(.afterBar) == .tray, "widgetsRightGoToTray")
+do {
+    // 兩區各自照槽位先後、槽內照偏好先後
+    let ws = [TaskbarWidget(kind: .salary, slot: .afterBar), TaskbarWidget(kind: .systemStats, slot: .afterStart),
+              TaskbarWidget(kind: .nowPlaying, slot: .barTrailing), TaskbarWidget(kind: .folder(UUID()), slot: .beforeStart)]
+    let a = WidgetArrangement.arrange(ws, isVisible: { _ in true }, hasTabs: true)
+    check(XPTrayLayout.widgets(a, in: .afterQuickLaunch).map(\.id) == [ws[3].id, ws[1].id]
+          && XPTrayLayout.widgets(a, in: .tray).map(\.id) == [ws[2].id, ws[0].id], "widgetsSplitKeepsSlotOrder")
+}
+do {
+    var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "Asia/Taipei")!
+    cal.locale = Locale(identifier: "zh_Hant_TW")
+    func d(_ h: Int, _ m: Int) -> Date { cal.date(from: DateComponents(year: 2026, month: 12, day: 9, hour: h, minute: m))! }
+    check(XPClockText.short(d(15, 42), calendar: cal) == "下午 03:42", "clockAfternoonPadded")
+    check(XPClockText.short(d(0, 5), calendar: cal) == "上午 12:05", "clockMidnight")
+    check(XPClockText.short(d(12, 0), calendar: cal) == "下午 12:00", "clockNoon")
+    check(XPClockText.long(d(15, 42), calendar: cal) == "2026年12月9日 星期三", "clockLongDate")
+}
+
 if failures > 0 { print("\(failures) FAILED"); exit(1) }
 print("ALL PASS")

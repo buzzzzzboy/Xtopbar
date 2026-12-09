@@ -1,7 +1,7 @@
 import SwiftUI
 import AppKit
 
-// XP 版工作列本體：綠色開始鈕 → 快速啟動 →（Task 7：快速啟動後的小工具）→ 工作列按鈕 →（Task 7：通知區）。
+// XP 版工作列本體：綠色開始鈕 → 快速啟動 → 快速啟動後的小工具 → 工作列按鈕 → 通知區（XPTray.swift）。
 // 只換畫法，行為層照主版：點擊 / 拖曳由窗口層（FloatingPanel + catalog.tabFrames）判定，
 // 這裡只上報命中區域（座標系 `TabBarView.space`，窗口座標、原點左上）和畫狀態。
 // 數值一律取自 XPValues（附錄「XP 視覺規格」），所有狀態瞬間切換、不加動畫。
@@ -40,11 +40,11 @@ struct XPTaskbarView: View {
         HStack(spacing: 0) {
             startButton(width: startWidth)
             quickLaunchRow(width: quickWidth)
-            // Task 7：快速啟動後面的小工具（主版「開始按鈕左邊」「開始與搜尋之間」「搜尋右邊」「工作列開頭」）
-            Color.clear.frame(width: leadingWidgets)
+            // 快速啟動後面的小工具（主版「開始按鈕左邊」「開始與搜尋之間」「搜尋右邊」「工作列開頭」）
+            XPWidgetStrip(catalog: catalog, prefs: prefs, width: leadingWidgets, tooltipsEnabled: tooltipsEnabled)
             buttonArea(width: area, leadingInset: startWidth + quickWidth + leadingWidgets)
-            // Task 7：通知區（« 背景 App、小工具、時鐘）
-            Color.clear.frame(width: tray)
+            // 通知區（« 背景 App、小工具、時鐘）
+            XPTray(catalog: catalog, prefs: prefs, width: tray, tooltipsEnabled: tooltipsEnabled)
         }
         .frame(width: catalog.barWidth, height: TTLayout.barHeight, alignment: .leading)
         .background(XPTheme.taskbar)
@@ -107,9 +107,7 @@ struct XPTaskbarView: View {
     }
 
     private func reportFrame(_ id: String) -> some View {
-        GeometryReader { geo in
-            Color.clear.preference(key: TabFramesKey.self, value: [id: geo.frame(in: .named(TabBarView.space))])
-        }
+        Color.clear.xpHitFrame(id)
     }
 
     // MARK: - 開始鈕

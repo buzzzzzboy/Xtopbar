@@ -246,13 +246,18 @@ struct NowPlayingWidgetView: View {
         .help(help)
     }
 
-    private var title: String {
-        if let t = nowPlaying.track, !t.title.isEmpty { return t.title }
+    private var title: String { Self.title(nowPlaying.track) }
+
+    private var help: String { Self.help(track: nowPlaying.track, player: player) }
+
+    /// 歌名 / 悬停提示的字串（XP 版的通知区小工具共用）
+    static func title(_ track: NowPlayingTrack?) -> String {
+        if let t = track, !t.title.isEmpty { return t.title }
         return "未在播放"
     }
 
-    private var help: String {
-        guard let t = nowPlaying.track else { return player.map { "\($0.title)：未在播放" } ?? "正在播放" }
+    static func help(track: NowPlayingTrack?, player: MediaPlayer?) -> String {
+        guard let t = track else { return player.map { "\($0.title)：未在播放" } ?? "正在播放" }
         return t.artist.isEmpty ? t.title : "\(t.title) — \(t.artist)"
     }
 
@@ -311,12 +316,19 @@ struct SystemStatsWidgetView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .widgetHover(catalog)
-        .help("CPU \(percent(stats.cpu))　記憶體 \(percent(stats.memory))　按一下開啟「活動監視器」")
+        .help(Self.tooltip(cpu: stats.cpu, memory: stats.memory))
         .onAppear { stats.retain() }
         .onDisappear { stats.release() }
     }
 
-    private func percent(_ v: Double) -> String { "\(Int((v * 100).rounded()))%" }
+    private func percent(_ v: Double) -> String { Self.percent(v) }
+
+    /// 百分比 / 悬停提示的字串（XP 版的通知区小工具共用）
+    static func percent(_ v: Double) -> String { "\(Int((v * 100).rounded()))%" }
+
+    static func tooltip(cpu: Double, memory: Double) -> String {
+        "CPU \(percent(cpu))　記憶體 \(percent(memory))　按一下開啟「活動監視器」"
+    }
 
     private func tint(_ v: Double) -> AnyShapeStyle {
         v >= SystemStatsMath.warningThreshold ? AnyShapeStyle(Color.orange) : AnyShapeStyle(.primary)
@@ -454,16 +466,21 @@ struct SalaryWidgetView: View {
         .onDisappear { ticker.release() }
     }
 
-    private func amount(_ c: SalaryConfig) -> Double {
-        c.showMonth ? SalaryMath.earnedMonth(c, at: ticker.now, calendar: .current)
-                    : SalaryMath.earnedToday(c, at: ticker.now, calendar: .current)
+    private func amount(_ c: SalaryConfig) -> Double { Self.amount(c, now: ticker.now) }
+
+    private func tooltip(_ c: SalaryConfig) -> String { Self.tooltip(c, now: ticker.now) }
+
+    /// 金额 / 悬停提示（XP 版的通知区小工具共用）
+    static func amount(_ c: SalaryConfig, now: Date) -> Double {
+        c.showMonth ? SalaryMath.earnedMonth(c, at: now, calendar: .current)
+                    : SalaryMath.earnedToday(c, at: now, calendar: .current)
     }
 
-    private func tooltip(_ c: SalaryConfig) -> String {
+    static func tooltip(_ c: SalaryConfig, now: Date) -> String {
         if c.monthlySalary <= 0 { return "薪水累積器　在右鍵選單的「薪資設定…」填入月薪" }
         if c.hideAmount { return "薪水累積器　按一下切換今天／本月" }
-        let today = SalaryMath.format(SalaryMath.earnedToday(c, at: ticker.now, calendar: .current), c)
-        let month = SalaryMath.format(SalaryMath.earnedMonth(c, at: ticker.now, calendar: .current), c)
+        let today = SalaryMath.format(SalaryMath.earnedToday(c, at: now, calendar: .current), c)
+        let month = SalaryMath.format(SalaryMath.earnedMonth(c, at: now, calendar: .current), c)
         return "今天 \(today)　本月 \(month)　按一下切換"
     }
 }
