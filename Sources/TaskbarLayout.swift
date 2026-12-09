@@ -134,6 +134,49 @@ enum TaskbarLayout {
         }
     }
 
+    /// XP 版按鈕區（只處理執行中那一組）：先等寬縮窄、縮到最小寬仍放不下才合併視窗最多的一格
+    /// （見 `XPTaskbarFit`）。輸出的每顆按鈕一律等寬 = 算出來的寬；合併格同 `expand` 設 `mergedCount`。
+    ///
+    /// 設定對應：「擠滿時才合併」→ `.shrinkThenGroup`、「永不合併」→ `.shrinkOnly`、「依 App 合併」→ `.byApp`；
+    /// 單一 App 的例外：一律合併 → `alwaysMerge`、永不合併 → `neverMerge`。
+    /// - Parameter available: 按鈕區可用寬（未縮放的 pt）
+    static func expandXP(_ slots: [Slot], grouping: TaskbarGrouping, available: CGFloat) -> [AppEntry] {
+        // 當 App 按鈕畫的格：同 `expand` 的 asApp（一律合併的例外 / 依 App 合併下沒標永不合併的）
+        let asApp = slots.map { $0.override == .always || (grouping == .always && $0.override != .never) }
+        let mode: XPTaskbarFit.Mode
+        switch grouping {
+        case .whenFull: mode = .shrinkThenGroup
+        case .never: mode = .shrinkOnly
+        // `.byApp` 不分例外、每格都算一顆；有 App 標了永不合併時改用 `.shrinkOnly`，
+        // 其餘格已由 asApp 標成 alwaysMerge，結果和依 App 合併相同，只是那個例外照樣展開
+        case .always: mode = slots.contains { $0.override == .never } ? .shrinkOnly : .byApp
+        }
+        let fitSlots = slots.enumerated().map { i, s in
+            XPTaskbarFit.Slot(windows: s.windows.count, alwaysMerge: asApp[i], neverMerge: s.override == .never)
+        }
+        let result = XPTaskbarFit.fit(fitSlots, mode: mode, available: available,
+                                      maxButton: XPValues.taskButtonMax, minButton: XPValues.taskButtonMin,
+                                      gap: XPValues.taskButtonGap)
+        let width = result.buttonWidth
+        return slots.enumerated().flatMap { i, slot -> [AppEntry] in
+            var copy = slot.app
+            copy.buttonWidth = width
+            if slot.windows.isEmpty || asApp[i] { return [copy] }
+            if result.merged.contains(i) {
+                copy.mergedCount = slot.windows.count
+                copy.windowCount = slot.windows.count
+                copy.windowTitle = nil
+                return [copy]
+            }
+            return slot.windows.map { w in
+                var b = slot.app.windowButton(w, width: width)
+                // XP 按鈕一律定寬（標題放不下就截斷），舊的 TabBarView 也照這個寬畫
+                b.titleTruncated = true
+                return b
+            }
+        }
+    }
+
     /// 同一个 App 的窗口在条上的先后：按窗口编号（≈ 打开的先后），新窗口接在最后。
     /// 前后次序（AX 顺序）变了不重排 —— 点一下就换位置会点错
     static func ordered(_ windows: [WindowSample]) -> [WindowSample] {

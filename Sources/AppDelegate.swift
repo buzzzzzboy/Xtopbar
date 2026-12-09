@@ -151,6 +151,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                 controller.diagnosePins()
             }
+            // XP 分组（快速启动 / 按钮区）：等条画好、命中区域报上来再查
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [catalog] in
+                catalog.diagnoseXPGrouping()
+            }
         }
 
         // 调试用：`--xp-gallery` 开一个窗口把 XP 共用元件的每个状态并排画出来，截图对照设计附录

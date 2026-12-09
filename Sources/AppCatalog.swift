@@ -313,19 +313,7 @@ final class AppCatalog: ObservableObject {
         var pinned: [AppEntry] = []
         for pin in prefs.dockPins where !pinnedIDs.contains(pin.bundleID) {
             pinnedIDs.insert(pin.bundleID)
-            if let live = byID[pin.bundleID] {
-                pinned.append(AppEntry(id: live.id, pid: live.pid, name: live.name, icon: live.icon,
-                                       category: .pinned,
-                                       bundleURL: live.bundleURL ?? resolvedURL(for: pin),
-                                       isRunning: true, isPinned: true))
-            } else {
-                let url = resolvedURL(for: pin)
-                pinned.append(AppEntry(id: pin.bundleID, pid: 0,
-                                       name: url.flatMap { AppNames.localized(url: $0) } ?? pin.name,
-                                       icon: icon(forPin: pin, url: url),
-                                       category: .pinned, bundleURL: url,
-                                       isRunning: false, isPinned: true))
-            }
+            pinned.append(quickLaunchEntry(for: pin, live: byID[pin.bundleID]))
         }
 
         // 退出了的 App 从拖动排序里剔掉：再开时回到最右边，而不是"记得"旧位置
@@ -343,8 +331,13 @@ final class AppCatalog: ObservableObject {
             : WindowPresence.shared.windowless.subtracting(
                 NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder")
                     .map(\.processIdentifier))
+        // XP：固定项只当快速启动；在跑的固定 App 照样以视窗按钮进按钮区（标上 isPinned，右键菜单才对）
         let candidates = running.filter { e in
-            !pinnedIDs.contains(e.id) && hidden[e.id] == nil && showsOnScreen(e)
+            hidden[e.id] == nil && showsOnScreen(e)
+        }.map { e -> AppEntry in
+            var copy = e
+            copy.isPinned = pinnedIDs.contains(e.id)
+            return copy
         }
         // 固定项同一套判定：只上窗口所在那（几）块屏的条。没在运行（pid 0）/ 没窗口的
         // 不在任何屏上，admits 只放进主屏那条 —— 每个固定项至少留在主条上，点得到、能启动
@@ -557,7 +550,8 @@ final class AppCatalog: ObservableObject {
         let attention = attentionPIDs.subtracting([frontPID])
 
         let collected = collect(attention: attention)
-        let newGroups = expandWindows(group(pinned: collected.pinned, running: collected.running))
+        let newGroups = expandXPWindows(group(pinned: collected.pinned, running: collected.running),
+                                        hasBackground: !collected.background.isEmpty)
         let newBackground = sorted(collected.background)
         let attentionTabs = Self.attentionTabs(in: newGroups, for: attention)
         // 条上有 Chromium 系浏览器就先在后台把设定档读好（节流，非浏览器直接跳过）
@@ -809,6 +803,10 @@ final class AppCatalog: ObservableObject {
     ///
     /// 多屏各屏一条时，点的是哪块屏的条，就切到 / 收起这块屏上的窗口（同 Windows 多工作列）。
     func activate(_ entry: AppEntry, fromClick: Bool = false) {
+        if entry.isQuickLaunch {
+            activateQuickLaunch(entry)
+            return
+        }
         if let window = entry.window, entry.pid > 0 {
             activateWindow(window, pid: entry.pid, fromClick: fromClick)
             return
@@ -1372,5 +1370,198 @@ struct TabDrag: Equatable {
         result.remove(at: source)
         result.insert(id, at: target)
         return result
+    }
+}
+
+// MARK: - XP 版：快速啟動 + 按鈕區
+
+extension AppEntry {
+    /// 快速啟動列上的捷徑（id 帶 `AppCatalog.quickLaunchPrefix`）。`appID` 仍是 bundle id
+    var isQuickLaunch: Bool { id.hasPrefix(AppCatalog.quickLaunchPrefix) }
+}
+
+extension AppCatalog {
+    /// 快速啟動項的 id 前綴：同一個 App 固定了又在跑時，快速啟動圖示和按鈕區的按鈕各有一個
+    /// 命中區域（`tabFrames` 的 key），不能撞
+    nonisolated static let quickLaunchPrefix = "ql:"
+
+    /// 快速啟動項：只當捷徑，不帶執行狀態（pid 0、isRunning false）——
+    /// 在跑的固定 App 另外以視窗按鈕出現在按鈕區，提醒 / 預覽 / 前台高亮都歸那邊。
+    /// `owner` 設成 bundle id，`appID` 照舊是 bundle id（拖曳寫 dockPins、右鍵取消固定都不用改）
+    func quickLaunchEntry(for pin: PinnedApp, live: AppEntry?) -> AppEntry {
+        let url = resolvedURL(for: pin) ?? live?.bundleURL
+        var entry = AppEntry(id: Self.quickLaunchPrefix + pin.bundleID, pid: 0,
+                             name: live?.name ?? url.flatMap { AppNames.localized(url: $0) } ?? pin.name,
+                             icon: live?.icon ?? icon(forPin: pin, url: url),
+                             category: .pinned, bundleURL: url, isRunning: false, isPinned: true)
+        entry.owner = pin.bundleID
+        return entry
+    }
+
+    /// 點快速啟動圖示：同點 Dock 圖示 —— 在跑就叫到前面（沒視窗會開一扇），沒在跑就啟動。
+    /// 不走按鈕區的「點前景 App 最小化」
+    func activateQuickLaunch(_ entry: AppEntry) {
+        guard let url = entry.bundleURL ?? NSWorkspace.shared.urlForApplication(withBundleIdentifier: entry.appID)
+        else {
+            TTLog("quickLaunch \(entry.appID): 找不到 .app")
+            return
+        }
+        launch(url: url, bundleID: entry.appID)
+    }
+
+    /// XP 版的展開：快速啟動組原樣返回（不展開視窗）；按鈕區那組照 XP 演算法展開
+    /// （先等寬縮窄、縮到最小才合併，見 `TaskbarLayout.expandXP`）。
+    /// 沒有輔助使用權限拿不到單扇視窗：每個 App 一顆按鈕，寬度照樣算
+    func expandXPWindows(_ base: [AppGroup], hasBackground: Bool) -> [AppGroup] {
+        let prefs = Preferences.shared
+        let overrides = prefs.groupingOverrides
+        let scope = screenScope
+        let byPID = WindowBridge.isTrusted ? WindowPresence.shared.windowsByPID : [:]
+        let quickLaunchCount = base.first { $0.category == .pinned }?.entries.count ?? 0
+        let available = xpAvailableWidth(quickLaunchCount: quickLaunchCount, hasBackground: hasBackground)
+        // 各 App 這塊屏上的「前台那扇」：同 expandWindows
+        var front: [pid_t: CGWindowID] = [:]
+        return base.map { g in
+            guard g.category != .pinned else { return g }
+            let slots = g.entries.map { e -> TaskbarLayout.Slot in
+                let override = overrides[e.appID]
+                guard e.isRunning, e.pid > 0, let placed = byPID[e.pid] else {
+                    return TaskbarLayout.Slot(app: e, windows: [], override: override)
+                }
+                let here = placed.filter { scope == nil || $0.display == scope!.displayID }.map(\.window)
+                front[e.pid] = (here.first { $0.focused && !$0.minimized }
+                                ?? here.first { !$0.minimized })?.windowID
+                return TaskbarLayout.Slot(app: e, windows: TaskbarLayout.ordered(here), override: override)
+            }
+            let entries = TaskbarLayout.expandXP(slots, grouping: prefs.taskbarGrouping, available: available)
+            return AppGroup(id: g.id, category: g.category, entries: entries.map { e in
+                guard let w = e.window else { return e }
+                var copy = e
+                copy.isFrontWindow = front[e.pid] == w.windowID
+                return copy
+            })
+        }
+    }
+
+    /// 按鈕區可用寬（未縮放的 pt）= 條上限寬 − 開始鈕 − 快速啟動列 − 快速啟動後面的小工具 − 通知區 − 條兩端
+    func xpAvailableWidth(quickLaunchCount: Int, hasBackground: Bool) -> CGFloat {
+        let scale = max(TTLayout.scale, 0.1)
+        return maxBarWidth / scale - XPValues.startButtonWidth
+            - Self.xpQuickLaunchWidth(itemCount: quickLaunchCount) - xpLeadingWidgetsWidth
+            - xpTrayWidth(hasBackground: hasBackground) - XPValues.barSidePadding
+    }
+
+    /// 快速啟動列寬（未縮放）= 項數 × 格寬 + 尾端網頁搜尋鈕一格（設定關掉搜尋鈕就不算）
+    nonisolated static func xpQuickLaunchWidth(itemCount: Int, webSearch: Bool) -> CGFloat {
+        CGFloat(itemCount + (webSearch ? 1 : 0)) * XPValues.quickLaunchCellWidth
+    }
+
+    static func xpQuickLaunchWidth(itemCount: Int) -> CGFloat {
+        xpQuickLaunchWidth(itemCount: itemCount, webSearch: Preferences.shared.showWebSearchButton)
+    }
+
+    /// 這條快速啟動列的寬（未縮放），供工作列畫面 / 控制器算可用寬
+    var xpQuickLaunchWidth: CGFloat {
+        Self.xpQuickLaunchWidth(itemCount: groups.first { $0.category == .pinned }?.entries.count ?? 0)
+    }
+
+    /// 快速啟動列後面的小工具（主版「開始按鈕左邊」「開始與搜尋之間」「搜尋右邊」「工作列開頭」四格）佔的寬
+    var xpLeadingWidgetsWidth: CGFloat {
+        let w = TaskbarWidgets.current(hasTabs: true)
+        return (w.leftOuter + w.barLeading).reduce(0) { $0 + TaskbarWidgets.baseWidth($1) + XPValues.trayIconSpacing }
+    }
+
+    /// 通知區寬（未縮放）：基本內距 + 時鐘 + 通知區小工具（主版「工作列結尾」「工作列右邊」）+ « 鈕（有背景 App 時）
+    var xpTrayWidth: CGFloat { xpTrayWidth(hasBackground: !backgroundApps.isEmpty) }
+
+    func xpTrayWidth(hasBackground: Bool) -> CGFloat {
+        let w = TaskbarWidgets.current(hasTabs: true)
+        let widgets = (w.barTrailing + w.afterBar)
+            .reduce(0) { $0 + TaskbarWidgets.baseWidth($1) + XPValues.trayIconSpacing }
+        let chevron = hasBackground ? XPValues.trayChevronSize + XPValues.trayIconSpacing : 0
+        return XPValues.trayBasePadding + Self.xpClockWidth + widgets + chevron
+    }
+
+    /// 時鐘估寬：最寬的「下午 00:00」用 Tahoma 11 量（中文字形由系統補字）
+    static var xpClockWidth: CGFloat {
+        let font = NSFont(name: XPValues.latinFontFamily, size: XPValues.uiFontSize)
+            ?? .systemFont(ofSize: XPValues.uiFontSize)
+        return ceil(("下午 00:00" as NSString).size(withAttributes: [.font: font]).width)
+    }
+
+    /// 調試自檢（`--test-pins`）：XP 分組的三件事寫進日誌
+    func diagnoseXPGrouping() {
+        lastSignature = ""
+        refresh()
+        let quick = groups.first { $0.category == .pinned }?.entries ?? []
+        let buttons = groups.first { $0.category == .other }?.entries ?? []
+        TTLog("自檢 XP 分組：quickLaunch \(quick.map(\.id))")
+        TTLog("  expandXP 按鈕區（可用 \(Int(xpAvailableWidth(quickLaunchCount: quick.count, hasBackground: !backgroundApps.isEmpty)))，"
+              + "快速啟動 \(Int(xpQuickLaunchWidth))，通知區 \(Int(xpTrayWidth))）："
+              + buttons.map { "\($0.id)@\(Int($0.buttonWidth))" + ($0.mergedCount > 0 ? "×\($0.mergedCount)" : "") }
+                .joined(separator: " "))
+
+        // 1. 固定且在跑的 App：快速啟動 id 帶 ql:、按鈕區不帶，命中區域各自命中自己
+        func mid(_ r: CGRect?) -> NSPoint? { r.map { NSPoint(x: $0.midX, y: $0.midY) } }
+        let buttonApps = Set(buttons.map(\.appID))
+        let both = quick.filter { buttonApps.contains($0.appID) }
+        if both.isEmpty {
+            TTLog("  quickLaunchIDsAreDistinct：沒有「固定且在按鈕區」的 App，無從比對 → SKIP")
+        }
+        for q in both {
+            let bs = buttons.filter { $0.appID == q.appID }
+            let idsOK = q.id == Self.quickLaunchPrefix + q.appID && q.isQuickLaunch
+                && bs.allSatisfy { !$0.isQuickLaunch && $0.id != q.id }
+            let qHit = mid(tabFrames[q.id]).flatMap { entry(at: $0) }
+            let bHits = bs.map { b in mid(tabFrames[b.id]).flatMap { entry(at: $0) }?.id }
+            let framesOK = tabFrames[q.id] != nil && qHit?.id == q.id
+                && zip(bs, bHits).allSatisfy { $0.id == $1 }
+            TTLog("  quickLaunchIDsAreDistinct \(q.appID)：快速啟動 \(q.id) 命中 \(qHit?.id ?? "nil")"
+                  + "（isQuickLaunch=\(qHit?.isQuickLaunch == true) → 啟動 / 叫到前面），"
+                  + "按鈕區 \(bs.map(\.id)) 命中 \(bHits.map { $0 ?? "nil" })"
+                  + "（window=\(bs.allSatisfy { $0.window != nil || $0.mergedCount > 0 })）"
+                  + " → \(idsOK && framesOK ? "PASS" : "FAIL")")
+        }
+
+        // 2. 按鈕區含在跑的固定 App，照開啟時間排（沒有拖過的話）
+        var units: [AppEntry] = []
+        for b in buttons where units.last?.appID != b.appID { units.append(b) }
+        let pinnedRunning = units.filter(\.isPinned).map(\.appID)
+        let expectPinned = Set(quick.map(\.appID)).intersection(Set(collectRunning().map(\.id)))
+        let orderOK = sorted(units).map(\.appID) == units.map(\.appID)
+        let df = DateFormatter()
+        df.dateFormat = "HH:mm:ss"
+        TTLog("  quickLaunch 按鈕區含在跑的固定 App：\(pinnedRunning)（固定且在跑 \(expectPinned.sorted())）；"
+              + "順序 \(units.map { "\($0.name)@\($0.launchDate.map(df.string) ?? "?")" })"
+              + "（runningOrder \(Preferences.shared.runningOrder)）→ \(orderOK && !pinnedRunning.isEmpty ? "PASS" : "FAIL")")
+
+        // 3. expandXP 樣例：3 個 App、視窗 1 / 4 / 2、可用 300 → 合併 4 扇的那格、寬 72
+        let icon = NSImage()
+        func app(_ id: String, _ pid: pid_t) -> AppEntry { AppEntry(id: id, pid: pid, name: id, icon: icon, category: .other) }
+        func wins(_ ids: [CGWindowID]) -> [WindowSample] {
+            ids.map { WindowSample(windowID: $0, frame: .zero, title: "w\($0)", minimized: false) }
+        }
+        let sample = [TaskbarLayout.Slot(app: app("A", 1), windows: wins([1])),
+                      TaskbarLayout.Slot(app: app("B", 2), windows: wins([2, 3, 4, 5])),
+                      TaskbarLayout.Slot(app: app("C", 3), windows: wins([6, 7]))]
+        func show(_ g: TaskbarGrouping, _ available: CGFloat, _ slots: [TaskbarLayout.Slot] = sample) -> String {
+            TaskbarLayout.expandXP(slots, grouping: g, available: available).map { e in
+                (e.mergedCount > 0 ? "\(e.appID)×\(e.mergedCount)" : e.window.map { "\(e.appID)#\($0.windowID)" } ?? e.appID)
+                    + "@\(Int(e.buttonWidth))"
+            }.joined(separator: " ")
+        }
+        let got = show(.whenFull, 300)
+        let want = "A#1@72 B×4@72 C#6@72 C#7@72"
+        TTLog("  expandXP 擠滿才合併 可用 300：\(got)（期望 \(want)）→ \(got == want ? "PASS" : "FAIL")")
+        TTLog("  expandXP 擠滿才合併 可用 2000：\(show(.whenFull, 2000))（期望 7 顆全展開 @160）")
+        TTLog("  expandXP 永不合併 可用 300：\(show(.never, 300))（期望 7 顆全展開 @60，交給捲動）")
+        TTLog("  expandXP 依 App 合併 可用 300：\(show(.always, 300))（期望 A B C @98）")
+        let withOverrides = [TaskbarLayout.Slot(app: app("A", 1), windows: wins([1])),
+                             TaskbarLayout.Slot(app: app("B", 2), windows: wins([2, 3, 4, 5]), override: .never),
+                             TaskbarLayout.Slot(app: app("C", 3), windows: wins([6, 7]), override: .always)]
+        TTLog("  expandXP 例外 擠滿才合併 可用 300：\(show(.whenFull, 300, withOverrides))"
+              + "（期望 A#1 B#2..B#5 C，B 永不合併、C 一律合併，寬 60）")
+        TTLog("  expandXP 例外 依 App 合併 可用 300：\(show(.always, 300, withOverrides))"
+              + "（期望 A B#2..B#5 C，B 照樣展開，寬 60）")
     }
 }
