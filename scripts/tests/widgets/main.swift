@@ -776,5 +776,12 @@ check(XPMenuLayout.columnWidth(natural: 220, columns: 3, screenWidth: 1000) == 2
 check(XPMenuLayout.columnWidth(natural: 220, columns: 5, screenWidth: 1000) == 200, "columnWidthShrinksToScreen")
 check(XPMenuLayout.columnWidth(natural: 220, columns: 0, screenWidth: 1000) == 220, "columnWidthNoColumns")
 
+// XP 浮層整窗大小：內容 + 左右各 3px 藍邊、上面 29pt 標題列、下面 3px 底邊
+check(XPValues.windowSize(content: CGSize(width: 860, height: 520)) == CGSize(width: 866, height: 552), "xpWindowSize")
+// 搜尋浮窗內容高 = 本體內距 8×2 + 頁籤 20+2 + 面板內距 10×2 + 文字框列 23 + 間距 6 + 提示列 14
+check(XPValues.webSearchContentHeight == 101, "xpWebSearchContentHeight")
+check([XPValues.contentFill, XPValues.contentText, XPValues.folderCellHoverFill.hex].allSatisfy { XPValues.rgba($0) != nil },
+      "xpPopupColorsParse")
+
 if failures > 0 { print("\(failures) FAILED"); exit(1) }
 print("ALL PASS")

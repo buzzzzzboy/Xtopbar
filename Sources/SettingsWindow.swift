@@ -209,16 +209,7 @@ struct SettingsView: View {
     @ViewBuilder
     private var appearancePage: some View {
         Section("位置") {
-            Picker("Dock 位置", selection: $prefs.dockEdge) {
-                ForEach(DockEdge.allCases) { edge in
-                    Text(edge.title).tag(edge)
-                }
-            }
-            .pickerStyle(.segmented)
-
-            Text(prefs.dockEdge.subtitle)
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
+            // XP 版：工作列固定貼底邊，不顯示「Dock 位置」
 
             Toggle("隱藏系統 Dock", isOn: $prefs.hideSystemDock)
                 .toggleStyle(.switch)
@@ -242,27 +233,11 @@ struct SettingsView: View {
                 }
             }
 
-            HStack {
-                Text("喚醒熱區寬度")
-                Slider(value: $prefs.hotZoneWidth, in: 60...400, step: 10)
-                Text("\(Int(prefs.hotZoneWidth)) pt")
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-                    .frame(width: 48, alignment: .trailing)
-            }
-
-            Text("停在頂部時：滑鼠頂到螢幕頂部中央多寬的範圍會喚出懸浮條（居中對齊），預設 120 pt ≈ 4 個狀態列圖示；外接螢幕上誤觸頻繁可調小，難喚出可調大。停在底部時：沿整條懸浮條的寬度頂底邊都能喚出，這裡的值只是下限。")
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
+            // XP 版：工作列貼滿底邊、沿整條都能喚出，不顯示「喚醒熱區寬度」
         }
 
         Section("樣式") {
-            Toggle("只顯示圖示（Dock 風格）", isOn: $prefs.iconOnly)
-                .toggleStyle(.switch)
-
-            Text("開：大圖示 + 執行指示點，名字懸停顯示。關：圖示 + 名稱的標籤。")
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
+            // XP 版：工作列按鈕一律圖示 + 名稱，不顯示「只顯示圖示」
 
             WindowTitleAppsRow(prefs: prefs)
 
@@ -278,16 +253,7 @@ struct SettingsView: View {
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
 
-            Picker("背景材質", selection: $prefs.glassStyle) {
-                ForEach(GlassStyle.allCases) { style in
-                    Label(style.title, systemImage: style.symbol).tag(style)
-                }
-            }
-            .pickerStyle(.radioGroup)
-
-            Text(prefs.glassStyle.subtitle)
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
+            // XP 版：畫面一律不透明的 Luna 藍，不顯示「背景材質」
         }
 
         Section("大小") {

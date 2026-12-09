@@ -247,7 +247,10 @@ final class EmojiPickerModel: ObservableObject {
 final class EmojiPickerController {
     static let shared = EmojiPickerController()
 
-    static var size: CGSize { EmojiPickerLayout.size }
+    /// XP 版：整窗 = 原本的內容區 + XP 標題列與藍邊（`XPEmojiPickerView`）
+    static var size: CGSize { XPEmojiPickerView.size }
+    /// XP 版：開關不淡入淡出（XP 沒有過場；原本的淡入淡出保留不刪，減少合併衝突）
+    private static let fades = false
 
     private let model = EmojiPickerModel()
     private let panel: FloatingPanel
@@ -274,11 +277,12 @@ final class EmojiPickerController {
         // 比开始菜单再高一层
         panel.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 2)
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
-        let view = EmojiPickerView(
+        let view = XPEmojiPickerView(
             model: model,
             store: .shared,
             prefs: .shared,
-            onPick: { [weak self] emoji, paste in self?.commit(emoji, paste: paste) }
+            onPick: { [weak self] emoji, paste in self?.commit(emoji, paste: paste) },
+            onClose: { [weak self] in self?.close() }
         )
         let host = FirstMouseHostingView(rootView: view)
         host.frame = NSRect(origin: .zero, size: Self.size)
@@ -310,7 +314,7 @@ final class EmojiPickerController {
         animationToken &+= 1
         closing = false
         panel.ignoresMouseEvents = false
-        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || !Self.fades
         if !panel.isVisible { panel.alphaValue = 0 }
         panel.makeKeyAndOrderFront(nil)
         NSAnimationContext.runAnimationGroup { ctx in
@@ -318,7 +322,7 @@ final class EmojiPickerController {
             panel.animator().alphaValue = 1
         }
         installMonitors()
-        TTLog("emojiPicker show screen=\(screen.frame) target=\(target ?? "-") ax=\(model.canPaste)")
+        TTLog("emojiPicker show screen=\(screen.frame) frame=\(panel.frame) target=\(target ?? "-") ax=\(model.canPaste)")
     }
 
     /// - Parameter animated: 贴上时传 false —— 要立刻把键盘交回原来的 App 再按 ⌘V
@@ -329,7 +333,7 @@ final class EmojiPickerController {
         animationToken &+= 1
         let token = animationToken
         panel.ignoresMouseEvents = true
-        guard animated, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+        guard animated, Self.fades, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
             finishClose()
             return
         }
@@ -493,13 +497,38 @@ struct EmojiPickerView: View {
     @ObservedObject var store: EmojiStore
     @ObservedObject var prefs: Preferences
     let onPick: (Emoji, Bool) -> Void
+    /// XP 版（`XPEmojiPickerView` 外包 XP 視窗外框）：不畫玻璃底板，搜尋框換 XP 文字框，分類欄與網格放白色內容區
+    let chromeless: Bool
 
     @FocusState private var searchFocused: Bool
 
     private let corner: CGFloat = 14
     private typealias L = EmojiPickerLayout
 
+    init(model: EmojiPickerModel, store: EmojiStore, prefs: Preferences, chromeless: Bool = false,
+         onPick: @escaping (Emoji, Bool) -> Void) {
+        self.model = model
+        self.store = store
+        self.prefs = prefs
+        self.chromeless = chromeless
+        self.onPick = onPick
+    }
+
     var body: some View {
+        if chromeless {
+            panel
+        } else {
+            panel
+                .background(GlassBackdrop(style: prefs.glassStyle, cornerRadius: corner))
+                .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: corner, style: .continuous)
+                        .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.5)
+                )
+        }
+    }
+
+    private var panel: some View {
         VStack(spacing: 0) {
             searchBar
             Divider().opacity(0.6)
@@ -512,16 +541,11 @@ struct EmojiPickerView: View {
                 }
                 grid
             }
+            .background(chromeless ? XPTheme.color(XPValues.contentFill) : .clear)
             Divider().opacity(0.6)
             actionBar
         }
         .frame(width: L.size.width, height: L.size.height)
-        .background(GlassBackdrop(style: prefs.glassStyle, cornerRadius: corner))
-        .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: corner, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.5)
-        )
         .onAppear { searchFocused = true }
         .onChange(of: model.focusToken) { _, _ in
             // 下一拍再聚焦：面板刚 makeKey，同一拍里设焦点有时不生效
@@ -536,10 +560,11 @@ struct EmojiPickerView: View {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 15))
                 .foregroundStyle(.secondary)
-            TextField("搜尋表情符號與符號…", text: $model.query)
+            let field = TextField("搜尋表情符號與符號…", text: $model.query)
                 .textFieldStyle(.plain)
                 .font(.system(size: 17))
                 .focused($searchFocused)
+            if chromeless { field.xpTextFieldFrame() } else { field }
             if !model.query.isEmpty {
                 Button { model.query = "" } label: {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)

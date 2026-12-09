@@ -191,6 +191,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
+        // 调试用：`--xp-live-prefs` 启动后轮流改「介面縮放」「工作列按鈕」再改回来（日志「livePrefs」），验证设置即时生效
+        if CommandLine.arguments.contains("--xp-live-prefs") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) {
+                controller.debugLivePrefs()
+            }
+        }
+
+        // 调试用：`--xp-folder-popup` 启动后直接打开 XP 资料夹弹窗（不用滑鼠就能截图）
+        if CommandLine.arguments.contains("--xp-folder-popup") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) {
+                controller.debugOpenFolderWidget()
+            }
+        }
+
+        // 调试用：`--xp-web-search [google|ai] [查询字]` 启动后直接打开 XP 搜索浮窗、选好页签
+        if let i = CommandLine.arguments.firstIndex(of: "--xp-web-search") {
+            let args = CommandLine.arguments.dropFirst(i + 1).prefix { !$0.hasPrefix("-") }
+            let mode: WebSearchMode = args.first == "ai" ? .googleAI : .google
+            let query = args.dropFirst().joined(separator: " ")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+                WebSearchController.shared.debugShow(mode: mode, query: query)
+            }
+        }
+
         // 调试用：`--xp-gallery` 开一个窗口把 XP 共用元件的每个状态并排画出来，截图对照设计附录
         if CommandLine.arguments.contains("--xp-gallery") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
@@ -199,10 +223,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         // 调试用：`open Xtopbar.app --args --settings` 直接拉起设置窗口
-        if CommandLine.arguments.contains("--settings") {
+        //（`--settings appearance` 等：直接开到那一页，page 名同 SettingsPage 的 rawValue）
+        if let i = CommandLine.arguments.firstIndex(of: "--settings") {
+            let page = CommandLine.arguments.dropFirst(i + 1).first.flatMap(SettingsPage.init(rawValue:))
             // 延后一拍：applicationDidFinishLaunching 期间窗口还没法正确上屏
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-                SettingsWindowController.shared.show()
+                if let page { SettingsWindowController.shared.show(page: page) } else { SettingsWindowController.shared.show() }
             }
         }
 

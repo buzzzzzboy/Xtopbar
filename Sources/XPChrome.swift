@@ -64,20 +64,55 @@ private struct XPCrossGlyph: Shape {
     }
 }
 
+/// 能按的關閉鈕（key 視窗用）：hover / 按下由 SwiftUI 追，畫法同 `XPCloseButton`
+struct XPCloseControl: View {
+    let action: () -> Void
+    var size: CGFloat = XPValues.closeButtonSize
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) { Color.clear }
+            .buttonStyle(Style(hovering: hovering, size: size))
+            .onHover { hovering = $0 }
+            .accessibilityLabel("關閉")
+    }
+
+    private struct Style: ButtonStyle {
+        let hovering: Bool
+        let size: CGFloat
+
+        func makeBody(configuration: Configuration) -> some View {
+            XPCloseButton(state: configuration.isPressed ? .pressed : hovering ? .hover : .normal, size: size)
+                .contentShape(Rectangle())
+        }
+    }
+}
+
 // MARK: - 視窗外框
 
 /// XP 作用中視窗：藍色漸層標題列（上緣圓角）+ 左右下 3px 藍邊 + 米色本體。
-/// 浮窗多半不是 key window，XP 版一律畫作用中配色。`closeState` 為 nil 就不畫關閉鈕
+/// 浮窗多半不是 key window，XP 版一律畫作用中配色。`closeState` 為 nil 就不畫關閉鈕。
+/// 用 `onClose` 版本時關閉鈕是真的按鈕（hover / 按下自己追），只給 key 視窗用（裡面本來就用 SwiftUI `Button` 的浮窗）
 struct XPWindowFrame<Content: View>: View {
     let title: String
     let icon: NSImage?
     let closeState: XPPressState?
+    let onClose: (() -> Void)?
     let content: Content
 
     init(title: String, icon: NSImage?, closeState: XPPressState?, @ViewBuilder content: () -> Content) {
         self.title = title
         self.icon = icon
         self.closeState = closeState
+        self.onClose = nil
+        self.content = content()
+    }
+
+    init(title: String, icon: NSImage?, onClose: @escaping () -> Void, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.icon = icon
+        self.closeState = nil
+        self.onClose = onClose
         self.content = content()
     }
 
@@ -102,7 +137,11 @@ struct XPWindowFrame<Content: View>: View {
                 .shadow(color: XPTheme.color(XPValues.titleTextShadow), radius: 0, x: 1, y: 1)
                 .lineLimit(1)
             Spacer(minLength: XPValues.titleBarSpacing)
-            if let closeState { XPCloseButton(state: closeState) }
+            if let onClose {
+                XPCloseControl(action: onClose)
+            } else if let closeState {
+                XPCloseButton(state: closeState)
+            }
         }
         .padding(.horizontal, XPValues.titleBarPadding)
         .frame(height: XPValues.titleBarHeight)
@@ -298,6 +337,37 @@ struct XPPushButton: View {
     }
 }
 
+/// 能按的 XP 按鈕（key 視窗裡的 SwiftUI `Button` 用）：hover / 按下 / 停用自己追，畫法同 `XPPushButton`
+struct XPPushButtonStyle: ButtonStyle {
+    var isDefault = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        Face(configuration: configuration, isDefault: isDefault)
+    }
+
+    private struct Face: View {
+        let configuration: ButtonStyleConfiguration
+        let isDefault: Bool
+        @Environment(\.isEnabled) private var enabled
+        @State private var hovering = false
+
+        var body: some View {
+            let state: XPPressState = configuration.isPressed ? .pressed : hovering ? .hover : .normal
+            configuration.label
+                .font(XPFont.ui(XPValues.uiFontSize))
+                .foregroundStyle(XPTheme.color(enabled ? XPValues.buttonText : XPValues.buttonDisabledText))
+                .lineLimit(1)
+                .padding(.horizontal, XPValues.buttonPaddingH)
+                .offset(x: state == .pressed && enabled ? 1 : 0, y: state == .pressed && enabled ? 1 : 0)
+                .frame(minWidth: XPValues.buttonMinWidth, minHeight: XPValues.buttonHeight,
+                       maxHeight: XPValues.buttonHeight)
+                .xpPushButtonChrome(state: state, isDefault: isDefault, enabled: enabled)
+                .contentShape(Rectangle())
+                .onHover { hovering = $0 }
+        }
+    }
+}
+
 /// XP 按鈕的底、內側色邊與外框，不管內容與大小（`XPPushButton` 與預覽播放條的圖示鈕共用）
 struct XPPushButtonChrome: ViewModifier {
     let state: XPPressState
@@ -350,6 +420,9 @@ struct XPTabStrip: View {
     let titles: [String]
     let selected: Int
     let hovered: Int?
+    /// 給了就把每個頁籤做成按鈕（key 視窗用）：點一下選它；`onHover(i, 進 / 出)` 讓呼叫端記 hover
+    var onSelect: ((Int) -> Void)? = nil
+    var onHover: ((Int, Bool) -> Void)? = nil
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -363,7 +436,19 @@ struct XPTabStrip: View {
         .xpInstant()
     }
 
+    @ViewBuilder
     private func tab(_ i: Int) -> some View {
+        if let onSelect {
+            Button { onSelect(i) } label: { tabFace(i).contentShape(Rectangle()) }
+                .buttonStyle(.plain)
+                .onHover { onHover?(i, $0) }
+                .accessibilityAddTraits(i == selected ? .isSelected : [])
+        } else {
+            tabFace(i)
+        }
+    }
+
+    private func tabFace(_ i: Int) -> some View {
         let isSelected = i == selected
         let lit = isSelected || i == hovered
         let radius = XPValues.tabCornerRadius

@@ -3,7 +3,7 @@ import Carbon.HIToolbox
 import SwiftUI
 
 @MainActor
-private final class WebSearchModel: ObservableObject {
+final class WebSearchModel: ObservableObject {
     @Published var mode: WebSearchMode = .google {
         didSet { openFailed = false }
     }
@@ -97,7 +97,8 @@ private struct WebSearchView: View {
 final class WebSearchController {
     static let shared = WebSearchController()
 
-    private static let size = CGSize(width: 560, height: 116)
+    /// XP 版：整窗 = XP 外框 + 頁籤式內容（`XPWebSearchView`）
+    private static var size: CGSize { XPWebSearchView.size }
     private let model = WebSearchModel()
     private lazy var panel: FloatingPanel = {
         let frame = NSRect(origin: .zero, size: Self.size)
@@ -105,7 +106,8 @@ final class WebSearchController {
         panel.setAccessibilityTitle("Google 搜尋")
         panel.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 2)
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
-        let view = WebSearchView(model: model, prefs: .shared, onSubmit: { [weak self] in self?.submit() })
+        let view = XPWebSearchView(model: model, onSubmit: { [weak self] in self?.submit() },
+                                   onClose: { [weak self] in self?.close() })
         let host = FirstMouseHostingView(rootView: view)
         host.frame = frame
         host.autoresizingMask = [.width, .height]
@@ -142,6 +144,14 @@ final class WebSearchController {
         FloatingPanel.handingKeyBack = false
         panel.makeKeyAndOrderFront(nil)
         installMonitors()
+    }
+
+    /// 除錯：`--xp-web-search [google|ai] [查詢字]` 不用滑鼠打開浮窗、選好頁籤（被動截圖用）
+    func debugShow(mode: WebSearchMode, query: String) {
+        show()
+        model.mode = mode
+        model.query = query
+        TTLog("webSearch debug mode=\(mode.rawValue) frame=\(panel.frame)")
     }
 
     func close() {

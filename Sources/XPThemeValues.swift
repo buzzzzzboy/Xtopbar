@@ -397,6 +397,36 @@ enum XPValues {
         minimized ? title + switcherMinimizedMarker : title
     }
 
+    // MARK: - 浮層（資料夾彈窗、搜尋浮窗、表情符號）
+
+    /// 內容區放進 XP 視窗外框後的整窗大小：左右各加 `frameBorderWidth`、上面加標題列、下面加底邊。
+    /// 浮窗用它定 NSPanel 大小，外框才不會被切掉
+    static func windowSize(content: CGSize) -> CGSize {
+        CGSize(width: content.width + frameBorderWidth * 2,
+               height: content.height + titleBarHeight + frameBorderWidth)
+    }
+
+    /// 白色內容區（清單、格子）；米色本體是 `frameBody`
+    static let contentFill = "#FFFFFF"                  // 設計文件「清單、文字框等內容區才是白色」
+    static let contentText = "#000000"
+    /// 資料夾彈窗：內容區太窄時標題列放不下名稱與關閉鈕，給個下限（附錄未給）
+    static let folderPopupMinWidth: CGFloat = 180
+    /// 資料夾彈窗格子 hover：淡淡一層黑（同主版 10%，XP 檔案總管的圖示 hover 沒有底色可借；附錄未給）
+    static let folderCellHoverFill: Tint = ("#000000", 0.10)
+    /// 搜尋浮窗：內容寬同主版 560；頁籤列、面板內距、字級（附錄未給）
+    static let webSearchWidth: CGFloat = 560
+    static let webSearchBodyPadding: CGFloat = 8
+    static let webSearchPanelPadding: CGFloat = 10
+    static let webSearchRowSpacing: CGFloat = 6
+    static let webSearchFieldFontSize: CGFloat = 13
+    /// 面板下方一行：平常是「按 Tab 切換」提示（淡字，同預覽的淡字），打不開瀏覽器時換成警示紅字（同預覽提示）
+    static let webSearchHintHeight: CGFloat = 14
+    /// 搜尋浮窗整個內容區高：上下本體內距 + 頁籤（含選中高出那截）+ 面板（內距 + 文字框列 + 提示列）
+    static var webSearchContentHeight: CGFloat {
+        webSearchBodyPadding * 2 + tabHeight + tabSelectedRise
+            + webSearchPanelPadding * 2 + buttonHeight + webSearchRowSpacing + webSearchHintHeight
+    }
+
     // MARK: - 控件
 
     static let tooltipFill = "#FFFFE1"

@@ -1464,6 +1464,48 @@ final class TabBarController: TabBarHost {
         }
     }
 
+    /// 调试：`--xp-live-prefs` 走设置窗口同一条路（直接改 `Preferences` 的 @Published）改「介面縮放」「工作列按鈕」，
+    /// 每步把条的高度 / 按钮合并情况写进日志并留 3 秒给截图，最后改回原值。验证改设置不用重启就套到 XP 画面
+    func debugLivePrefs() {
+        let scale = prefs.uiScale, grouping = prefs.taskbarGrouping
+        func report(_ step: String) {
+            let entries = catalog.groups.flatMap(\.entries)
+            TTLog("livePrefs \(step) uiScale=\(prefs.uiScale) grouping=\(prefs.taskbarGrouping.rawValue) "
+                  + "bar=\(panel.frame) buttons=\(entries.count) merged=\(entries.filter { $0.mergedCount >= 2 }.count)")
+        }
+        report("before")
+        let steps: [(String, () -> Void)] = [
+            ("scale", { self.prefs.uiScale = min(1.3, scale + 0.2) }),
+            ("grouping", {
+                self.prefs.uiScale = scale
+                self.prefs.taskbarGrouping = grouping == .always ? .never : .always
+            }),
+            ("restored", { self.prefs.taskbarGrouping = grouping }),
+        ]
+        for (n, (name, apply)) in steps.enumerated() {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3.0 * Double(n + 1)) {
+                apply()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { report(name) }
+            }
+        }
+    }
+
+    /// 调试：`--xp-folder-popup` 不用滑鼠打开 XP 资料夹弹窗（被动截图用）。
+    /// 有资料夹小工具就从它弹（位置同真的点）；没有就拿开始菜单第一个资料夹，贴着条的右端弹
+    func debugOpenFolderWidget() {
+        let widget = prefs.taskbarWidgets.first { if case .folder = $0.kind { return true } else { return false } }
+        if let widget, case .folder(let id) = widget.kind, let r = catalog.tabFrames[widget.hitID] {
+            let anchor = NSRect(x: panel.frame.minX + r.minX, y: panel.frame.maxY - r.maxY,
+                                width: r.width, height: r.height)
+            folderWidget.toggle(folderID: id, anchor: anchor, barFrame: panel.frame)
+        } else if let id = prefs.startFolders.first?.id {
+            let anchor = NSRect(x: panel.frame.maxX - 200, y: panel.frame.minY, width: 40, height: panel.frame.height)
+            folderWidget.toggle(folderID: id, anchor: anchor, barFrame: panel.frame)
+        } else {
+            TTLog("folderWidget debug：沒有資料夾")
+        }
+    }
+
     /// 调试：`--xp-preview [bundleID]` 不用滑鼠弹出一个多窗口 App 的预览并固定住，
     /// 再轮流套上各种交互态（被动截图用）。给了 bundleID 就只找那个 App。
     /// 挑选顺序：群组按钮（`mergedCount ≥ 2`，预览开着时它画成按下）→ 有 ≥2 扇窗口的 App 按钮 →

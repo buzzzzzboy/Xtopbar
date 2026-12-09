@@ -13,7 +13,7 @@ final class FolderWidgetPopup {
     private let catalog: AppCatalog
     private let state = State()
     private let popup: FloatingPanel
-    private let host: FirstMouseHostingView<FolderWidgetCard>
+    private let host: FirstMouseHostingView<XPFolderCard>
     private var monitors: [Any] = []
     private var resignObserver: NSObjectProtocol?
     private var cancellables = Set<AnyCancellable>()
@@ -27,17 +27,20 @@ final class FolderWidgetPopup {
     var menuOpen = false
 
     var isOpen: Bool { popup.isVisible && state.folderID != nil }
+    /// XP 版不淡出（淡出那段保留不刪，減少合併衝突）
+    private static let fades = false
     var openFolderID: UUID? { isOpen ? state.folderID : nil }
 
     init(catalog: AppCatalog) {
         self.catalog = catalog
         popup = FloatingPanel(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100))
         popup.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1)
-        host = FirstMouseHostingView(rootView: FolderWidgetCard(state: state, prefs: Preferences.shared,
-                                                                 onOpenApp: { _ in }, onEdit: { _ in }))
+        // XP 版：XP 視窗外框的卡片（`XPFolderCard`），資料與點選照舊
+        host = FirstMouseHostingView(rootView: XPFolderCard(state: state, prefs: Preferences.shared,
+                                                             onOpenApp: { _ in }, onEdit: { _ in }, onClose: {}))
         host.autoresizingMask = [.width, .height]
         popup.contentView = host
-        host.rootView = FolderWidgetCard(
+        host.rootView = XPFolderCard(
             state: state, prefs: Preferences.shared,
             onOpenApp: { [weak self] app in
                 self?.close()
@@ -46,7 +49,8 @@ final class FolderWidgetPopup {
             onEdit: { [weak self] id in
                 self?.close(animated: false)
                 self?.onEditInStartMenu?(id)
-            })
+            },
+            onClose: { [weak self] in self?.close() })
         // 开着卡片时资料夹在开始菜单里被删了：收起，不留一块空玻璃
         Preferences.shared.$startFolders
             .receive(on: RunLoop.main)
@@ -70,19 +74,16 @@ final class FolderWidgetPopup {
         guard let folder = Preferences.shared.startFolders.first(where: { $0.id == folderID }) else { return }
         onOpen?()
         state.folderID = folderID
-        let size = FolderWidgetCard.size(count: FolderWidgetCard.apps(in: folder).count)
+        let size = XPFolderCard.size(count: FolderWidgetCard.apps(in: folder).count)
         let screen = NSScreen.screens.first { $0.frame.intersects(barFrame) } ?? NSScreen.main ?? NSScreen.screens[0]
         let target = DockGeometry.popupFrame(size: size, anchorX: anchor.midX, alignLeft: false,
                                              barFrame: barFrame, visible: screen.visibleFrame, gap: 8)
         popup.setFrame(target, display: true)
         host.frame = NSRect(origin: .zero, size: size)
-        popup.alphaValue = 0
+        // XP 版：視窗直接出現、直接消失（XP 沒有淡入淡出）
+        popup.alphaValue = 1
         FloatingPanel.handingKeyBack = false
         popup.makeKeyAndOrderFront(nil)
-        NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = Preferences.shared.animationsEnabled ? 0.12 : 0
-            popup.animator().alphaValue = 1
-        }
         installMonitors()
         TTLog("folderWidget open \(folder.name) frame=\(target)")
     }
@@ -92,7 +93,7 @@ final class FolderWidgetPopup {
         TTLog("folderWidget close")
         removeMonitors()
         state.folderID = nil
-        if animated, Preferences.shared.animationsEnabled {
+        if animated, Self.fades, Preferences.shared.animationsEnabled {
             NSAnimationContext.runAnimationGroup { ctx in
                 ctx.duration = 0.1
                 popup.animator().alphaValue = 0
