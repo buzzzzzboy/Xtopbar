@@ -173,6 +173,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
+        // 调试用：`--xp-context-menu button|quick|bar|start` 启动后直接开一个 XP 右键菜单（不用滑鼠就能截图）
+        if let i = CommandLine.arguments.firstIndex(of: "--xp-context-menu") {
+            let kind = CommandLine.arguments.indices.contains(i + 1) ? CommandLine.arguments[i + 1] : "button"
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+                controller.debugOpenContextMenu(kind)
+            }
+        }
+
         // 调试用：`--xp-gallery` 开一个窗口把 XP 共用元件的每个状态并排画出来，截图对照设计附录
         if CommandLine.arguments.contains("--xp-gallery") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {

@@ -210,7 +210,7 @@ struct XPStartPowerLabel: View {
 }
 
 /// 底列左邊的「正在播放」小條：封面 + 歌名 / 歌手（白字）+ 上一首 / 播放暫停 / 下一首。
-/// 點歌名切到播放器；右鍵選來源（自動 / Spotify / Apple Music）。控制照主版 `NowPlaying`
+/// 點歌名切到播放器；右鍵選來源（自動 / Spotify / Apple Music，XP 右鍵選單見 `sourceItems`）。控制照主版 `NowPlaying`
 struct XPStartNowPlaying: View {
     @ObservedObject var nowPlaying: NowPlaying
     @ObservedObject var prefs: Preferences
@@ -243,11 +243,14 @@ struct XPStartNowPlaying: View {
             control("forward.fill", enabled: nowPlaying.track != nil) { nowPlaying.next() }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .contextMenu {
-            Picker("來源", selection: $prefs.nowPlayingSource) {
-                ForEach(NowPlayingSource.allCases) { Text($0.title).tag($0) }
+    }
+
+    /// 右鍵選來源（自動 / Spotify / Apple Music）：開始選單的 XP 右鍵選單用（`XPStartMenuView.contextItems`）
+    static func sourceItems(prefs: Preferences) -> [TaskbarMenuItem] {
+        [.header("來源")] + NowPlayingSource.allCases.map { source in
+            TaskbarMenuItem(title: source.title, checked: prefs.nowPlayingSource == source) {
+                prefs.nowPlayingSource = source
             }
-            .pickerStyle(.inline)
         }
     }
 

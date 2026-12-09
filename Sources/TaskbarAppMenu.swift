@@ -97,9 +97,10 @@ enum TaskbarAppMenu {
                 })
             }
         } else {
+            // 同点一下的效果：XP 画成粗体的预设动作
             items.append(TaskbarMenuItem(title: "開啟", symbol: "arrow.up.forward.app") {
                 catalog.activate(entry)
-            })
+            }.asDefault())
         }
         items.append(.separator)
 

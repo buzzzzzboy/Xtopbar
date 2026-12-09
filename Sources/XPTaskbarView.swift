@@ -53,7 +53,7 @@ struct XPTaskbarView: View {
             if catalog.pointerOverBar != inside { catalog.pointerOverBar = inside }
             onHoverChange(inside)
         }
-        .contextMenu { menu }
+        // 右鍵不用 SwiftUI 的系統右鍵選單：`TabBarController.openTaskbarMenu` 在視窗層判，一律開 XP 選單
         .coordinateSpace(name: TabBarView.space)
         .onPreferenceChange(TabFramesKey.self) { frames in
             catalog.tabFrames = frames
@@ -236,40 +236,51 @@ struct XPTaskbarView: View {
         let title = w.title.trimmingCharacters(in: .whitespacesAndNewlines)
         return title.isEmpty ? entry.name : title
     }
+}
 
-    // MARK: - 空白處右鍵（Task 10 換成 XP 選單）
-
-    @ViewBuilder
-    private var menu: some View {
-        Text(catalog.host?.permissionSummary() ?? "")
-        Button("設定…") { catalog.host?.openSettings() }
-        Button("開啟開始選單") { catalog.host?.toggleStartMenu() }
-        Divider()
-        Picker("工作列按鈕", selection: $prefs.taskbarGrouping) {
-            ForEach(TaskbarGrouping.allCases) { Text($0.title).tag($0) }
-        }
-        Toggle("只顯示有視窗的 App", isOn: $prefs.onlyWindowedApps)
-        Toggle("不擋視窗", isOn: $prefs.avoidWindows)
+/// 條的空白處（含開始鈕、搜尋鈕）右鍵的 XP 選單項目：內容同主版 `TabBarView` 空白處的系統右鍵選單，
+/// 拿掉 XP 版用不到的「Dock 位置」「只顯示圖示」（工作列固定貼底、按鈕固定有字）。
+/// Picker / Toggle 換成勾選項，`Menu` 換成子選單
+@MainActor
+enum XPBarMenu {
+    static func items(catalog: AppCatalog, prefs: Preferences) -> [TaskbarMenuItem] {
+        let host = catalog.host
+        var items: [TaskbarMenuItem] = []
+        if let summary = host?.permissionSummary(), !summary.isEmpty { items.append(.header(summary)) }
+        items.append(TaskbarMenuItem(title: "設定…") { host?.openSettings() })
+        items.append(TaskbarMenuItem(title: "開啟開始選單") { host?.toggleStartMenu() })
+        items.append(.separator)
+        items.append(TaskbarMenuItem(title: "工作列按鈕", children: TaskbarGrouping.allCases.map { mode in
+            TaskbarMenuItem(title: mode.title, checked: prefs.taskbarGrouping == mode) { prefs.taskbarGrouping = mode }
+        }))
+        items.append(toggle("只顯示有視窗的 App", prefs.onlyWindowedApps) { prefs.onlyWindowedApps = $0 })
+        items.append(toggle("不擋視窗", prefs.avoidWindows) { prefs.avoidWindows = $0 })
         if NSScreen.screens.count > 1 {
-            Toggle("在所有螢幕上顯示", isOn: $prefs.allScreens)
+            items.append(toggle("在所有螢幕上顯示", prefs.allScreens) { prefs.allScreens = $0 })
         }
-        Menu("自動隱藏") {
-            ForEach(Preferences.delayOptions, id: \.value) { item in
-                Button(item.label) { prefs.hideDelay = item.value }
+        items.append(TaskbarMenuItem(title: "自動隱藏", children: Preferences.delayOptions.map { option in
+            TaskbarMenuItem(title: option.label, checked: prefs.hideDelay == option.value) {
+                prefs.hideDelay = option.value
             }
-        }
-        Picker("視窗預覽", selection: $prefs.previewMode) {
-            ForEach(PreviewMode.allCases) { Text($0.title).tag($0) }
-        }
-        Toggle("只顯示已開啟的視窗", isOn: $prefs.hideMinimizedWindows)
-        Divider()
-        Menu("權限") {
-            Button("請求螢幕錄製權限") { catalog.host?.requestScreenCapturePermission() }
-            Button("請求輔助使用權限") { catalog.host?.requestAccessibilityPermission() }
-        }
-        Divider()
-        Button("重新整理列表") { catalog.refresh() }
-        Button("結束 Xtopbar") { NSApp.terminate(nil) }
+        }))
+        items.append(TaskbarMenuItem(title: "視窗預覽", children: PreviewMode.allCases.map { mode in
+            TaskbarMenuItem(title: mode.title, checked: prefs.previewMode == mode) { prefs.previewMode = mode }
+        }))
+        items.append(toggle("只顯示已開啟的視窗", prefs.hideMinimizedWindows) { prefs.hideMinimizedWindows = $0 })
+        items.append(.separator)
+        items.append(TaskbarMenuItem(title: "權限", children: [
+            TaskbarMenuItem(title: "請求螢幕錄製權限") { host?.requestScreenCapturePermission() },
+            TaskbarMenuItem(title: "請求輔助使用權限") { host?.requestAccessibilityPermission() },
+        ]))
+        items.append(.separator)
+        items.append(TaskbarMenuItem(title: "重新整理列表") { catalog.refresh() })
+        items.append(TaskbarMenuItem(title: "結束 Xtopbar") { NSApp.terminate(nil) })
+        return items
+    }
+
+    /// 開關：勾選項，點一下切換
+    private static func toggle(_ title: String, _ on: Bool, _ set: @escaping (Bool) -> Void) -> TaskbarMenuItem {
+        TaskbarMenuItem(title: title, checked: on) { set(!on) }
     }
 }
 

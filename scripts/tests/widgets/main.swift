@@ -740,6 +740,29 @@ do {
                                 size: CGSize(width: 700, height: 500), screen: side)
     check(t == CGPoint(x: -800, y: -100), "flyoutClampedOnSecondaryScreen")
 }
+// 右鍵選單：從指標往右下開，放不下就往左 / 往上翻（座標系同上）
+do {
+    let screen = CGRect(x: 0, y: 25, width: 1000, height: 775)
+    let size = CGSize(width: 200, height: 300)
+    check(XPMenuLayout.contextOrigin(point: CGPoint(x: 100, y: 100), size: size, screen: screen)
+          == CGPoint(x: 100, y: 100), "contextOpensDownRight")
+    // 工作列（螢幕底）上右鍵：下緣貼指標往上開
+    check(XPMenuLayout.contextOrigin(point: CGPoint(x: 100, y: 785), size: size, screen: screen)
+          == CGPoint(x: 100, y: 485), "contextFlipsUpAtBottom")
+    // 螢幕右緣：右緣貼指標往左開
+    check(XPMenuLayout.contextOrigin(point: CGPoint(x: 900, y: 785), size: size, screen: screen)
+          == CGPoint(x: 700, y: 485), "contextFlipsLeftAtRightEdge")
+    // 上下都放不下（選單比螢幕還高）：貼螢幕頂（選單列下面）
+    check(XPMenuLayout.contextOrigin(point: CGPoint(x: 100, y: 400), size: CGSize(width: 200, height: 900),
+                                     screen: screen).y == 25, "contextClampedToScreenTop")
+    // 左右都放不下：貼螢幕左緣
+    check(XPMenuLayout.contextOrigin(point: CGPoint(x: 300, y: 100), size: CGSize(width: 900, height: 100),
+                                     screen: screen).x == 0, "contextClampedToScreenLeft")
+    // 副螢幕在主螢幕左邊（x 為負）
+    let side = CGRect(x: -800, y: -200, width: 800, height: 600)
+    check(XPMenuLayout.contextOrigin(point: CGPoint(x: -100, y: 350), size: size, screen: side)
+          == CGPoint(x: -300, y: 50), "contextFlipsOnSecondaryScreen")
+}
 // 欄寬：總寬超過螢幕就把每欄縮到放得下
 check(XPMenuLayout.columnWidth(natural: 220, columns: 3, screenWidth: 1000) == 220, "columnWidthNatural")
 check(XPMenuLayout.columnWidth(natural: 220, columns: 5, screenWidth: 1000) == 200, "columnWidthShrinksToScreen")

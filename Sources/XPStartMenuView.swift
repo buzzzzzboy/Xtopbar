@@ -44,6 +44,8 @@ struct XPStartMenuView: View {
     /// 層疊選單開 / 收（kind 為 nil = 收起）：飛出的面板由控制器的 `XPFlyoutMenu` 畫。
     /// anchor 是觸發那一列的 CG 螢幕座標（見 `openFlyout`）
     var onFlyout: (XPFlyoutKind?, CGRect) -> Void = { _, _ in }
+    /// 右鍵：控制器拿面板上的點來問這裡該開哪些 XP 選單項（見 `XPStartMenuContext`）
+    var context: XPStartMenuContext? = nil
 
     /// 座標系：整個選單（= 視窗座標，原點左上）
     static let space = "xpStartMenu"
@@ -119,7 +121,14 @@ struct XPStartMenuView: View {
         .onPreferenceChange(XPStartFramesKey.self) { frames = $0; logFrames() }
         .onPreferenceChange(XPPinSlotsKey.self) { pinSlots = $0 }
         .background(XPWindowReader { window = $0 })
-        .onAppear { searchFocused = true }
+        .onAppear {
+            searchFocused = true
+            // 右鍵選單的項目要用到畫面自己的狀態（就地改名、層疊選單），交給控制器一份問法
+            context?.items = { contextItems(at: $0) }
+            context?.appItems = { appItems($0) }
+            context?.folderItems = { folderItems($0) }
+            context?.debugRowPoint = { debugRowPoint() }
+        }
         .onChange(of: model.focusToken) { _, _ in menuDidOpen() }
         .onChange(of: model.showAll) { _, on in
             // 外面叫開的（捏合手勢 `showAllApps`）也走同一個掛點
@@ -177,7 +186,6 @@ struct XPStartMenuView: View {
                             .xpStartFrame(id)
                             .onHover { hover(id, $0) }
                             .onTapGesture { onLaunch(app) }
-                            .contextMenu { itemMenu(app) }
                     }
                     if cells.isEmpty, recent.isEmpty {
                         Text("右鍵任意程式 →「固定到開始選單」")
@@ -189,10 +197,9 @@ struct XPStartMenuView: View {
                 }
                 .frame(maxWidth: .infinity)
             }
-            // 列與列之外的空白處右鍵：新增資料夾（列自己有選單，會蓋過這個）
-            .contentShape(Rectangle())
-            .contextMenu { Button("新增資料夾") { startRename(catalog.createStartFolder()) } }
         }
+        // 清單的可視範圍：右鍵落在這裡但不在任何一列上 → 新增資料夾（見 `contextItems`）
+        .xpStartFrame("programList")
     }
 
     // MARK: 已固定（拖曳排序、拖進資料夾、資料夾就地改名）
@@ -217,12 +224,6 @@ struct XPStartMenuView: View {
                     }
                 }
                 .highPriorityGesture(pinDragGesture(cell))
-                .contextMenu {
-                    switch cell {
-                    case .app(let app): itemMenu(app)
-                    case .folder(let folder): folderMenu(folder)
-                    }
-                }
         }
     }
 
@@ -317,20 +318,6 @@ struct XPStartMenuView: View {
             }
     }
 
-    @ViewBuilder
-    private func folderMenu(_ folder: StartFolder) -> some View {
-        Button("開啟") { requestFlyout(.folder(folder.id)) }
-        Button("重新命名") { startRename(folder.id) }
-        Button("放到工作列") { catalog.addTaskbarWidget(.folder(folder.id), slot: .afterBar) }
-            .disabled(!TaskbarWidgetList.canAdd(.folder(folder.id), to: prefs.taskbarWidgets))
-        Divider()
-        Button("新增資料夾") { startRename(catalog.createStartFolder()) }
-        Button("移除資料夾") {
-            TTLog("XP start 移除資料夾 \(folder.id)")
-            catalog.deleteStartFolder(folder.id)
-        }
-    }
-
     private func startRename(_ id: UUID) {
         closeFlyout()
         renaming = id
@@ -383,7 +370,6 @@ struct XPStartMenuView: View {
                                     .xpStartFrame("result:\(i)")
                                     .onHover { if $0 { model.selection = i } }
                                     .onTapGesture { onLaunch(app) }
-                                    .contextMenu { itemMenu(app) }
                             }
                             if model.hasWebRow {
                                 listHeader("網頁")
@@ -406,6 +392,8 @@ struct XPStartMenuView: View {
                 }
             }
         }
+        // 清單可視範圍（同 programList：捲出去的列 frame 會疊到搜尋框上，右鍵時先用它擋）
+        .xpStartFrame("searchList")
     }
 
     private static let webRowID = "xpStartMenu.web"
@@ -510,6 +498,7 @@ struct XPStartMenuView: View {
     private var bottomBar: some View {
         HStack(spacing: XPValues.startBottomGap) {
             XPStartNowPlaying(nowPlaying: nowPlaying, prefs: prefs)
+                .xpStartFrame("nowPlaying")
             XPStartBottomButton(action: {
                 TTLog("XP start 登出")
                 onDismiss()
@@ -689,61 +678,131 @@ struct XPStartMenuView: View {
         folder.name.isEmpty ? "未命名" : folder.name
     }
 
-    // MARK: - 右鍵選單（Task 10 換成 XP 平面選單前暫用系統選單；內容同主版）
+    // MARK: - 右鍵選單（XP 平面選單，由控制器的 `TaskbarMenuController` 開；內容同主版 `StartMenuView`）
 
-    @ViewBuilder
-    private func itemMenu(_ app: LibraryApp) -> some View {
-        Button("開啟") { onLaunch(app) }
-        // 系統設定面板不是 App：不能固定、不能進資料夾
-        if !app.isSettingsPane { appMenu(app) }
+    /// 面板上某一點（視窗座標，原點左上）該開的選單項；nil = 這裡沒有 XP 選單
+    /// （搜尋框、改名框照系統的文字右鍵選單，右欄 / 底列按鈕沒有選單）
+    private func contextItems(at point: CGPoint) -> [TaskbarMenuItem]? {
+        guard pinDrag == nil else { return nil }
+        if frames["nowPlaying"]?.contains(point) == true { return XPStartNowPlaying.sourceItems(prefs: prefs) }
+        // 只認左欄清單的可視範圍：捲出去的列 frame 會疊到搜尋框 / 所有程式上
+        guard let list = frames[model.searching ? "searchList" : "programList"], list.contains(point) else { return nil }
+        let rowPrefixes = ["pin:", "recent:", "result:"]
+        let hit = frames.first { id, rect in
+            rect.contains(point) && rowPrefixes.contains { id.hasPrefix($0) }
+        }?.key
+        guard let hit else {
+            // 列與列之外的空白處：新增資料夾（搜尋結果裡沒有，同主版）
+            if model.searching { return nil }
+            return [TaskbarMenuItem(title: "新增資料夾") { startRename(catalog.createStartFolder()) }]
+        }
+        TTLog("XP start 右鍵 \(hit)")
+        if hit.hasPrefix("pin:") {
+            let key = String(hit.dropFirst("pin:".count))
+            switch pinnedCells.first(where: { $0.id == key }) {
+            case .app(let app): return appItems(app)
+            case .folder(let folder):
+                // 改名中的那列是文字框：照系統的文字右鍵選單
+                return renaming == folder.id ? nil : folderItems(folder)
+            case nil: return nil
+            }
+        }
+        if hit.hasPrefix("recent:") {
+            return library.app(bundleID: String(hit.dropFirst("recent:".count))).map(appItems)
+        }
+        let index = Int(hit.dropFirst("result:".count)) ?? -1
+        let listed = model.listed
+        return listed.indices.contains(index) ? appItems(listed[index]) : nil
     }
 
-    @ViewBuilder
-    private func appMenu(_ app: LibraryApp) -> some View {
+    /// App 的右鍵選單：開啟（預設動作粗體）→ 開啟設定檔 ▶ → 固定 / 取消固定 → 加入資料夾 ▶ → 搜尋 / Finder
+    private func appItems(_ app: LibraryApp) -> [TaskbarMenuItem] {
+        var items = [TaskbarMenuItem(title: "開啟") { onLaunch(app) }.asDefault()]
+        // 系統設定面板不是 App：不能固定、不能進資料夾
+        guard !app.isSettingsPane else { return items }
         let profiles = BrowserProfiles.profiles(for: app.bundleID)
         if !profiles.isEmpty {
-            Menu("開啟設定檔") {
-                ForEach(profiles) { profile in
-                    Button(profile.name) { onOpenProfile(app, profile) }
-                }
-            }
+            items.append(TaskbarMenuItem(title: "開啟設定檔", children: profiles.map { profile in
+                TaskbarMenuItem(title: profile.name) { onOpenProfile(app, profile) }
+            }))
         }
-        Divider()
+        items.append(.separator)
         if prefs.startPins.contains(where: { $0.bundleID == app.bundleID }) {
-            Button("從開始選單取消固定") { catalog.unpinFromStart(app.bundleID) }
+            items.append(TaskbarMenuItem(title: "從開始選單取消固定") { catalog.unpinFromStart(app.bundleID) })
         } else {
-            Button("固定到開始選單") { catalog.pinToStart(app.pinned) }
+            items.append(TaskbarMenuItem(title: "固定到開始選單") { catalog.pinToStart(app.pinned) })
         }
         if prefs.dockPins.contains(where: { $0.bundleID == app.bundleID }) {
-            Button("從工作列取消固定") { catalog.unpinFromDock(app.bundleID) }
+            items.append(TaskbarMenuItem(title: "從工作列取消固定") { catalog.unpinFromDock(app.bundleID) })
         } else {
-            Button("固定到工作列") { catalog.pinToDock(app.pinned) }
+            items.append(TaskbarMenuItem(title: "固定到工作列") { catalog.pinToDock(app.pinned) })
         }
-        Menu("加入資料夾") {
-            ForEach(prefs.startFolders) { folder in
-                Toggle(folder.name, isOn: Binding(
-                    get: { catalog.folderContains(folder.id, app.bundleID) },
-                    set: { on in
-                        if on { catalog.addToStartFolder(folder.id, app.pinned) }
-                        else { catalog.removeFromStartFolder(folder.id, app.bundleID) }
-                    }
-                ))
-            }
-            if !prefs.startFolders.isEmpty { Divider() }
-            Button("新增資料夾") {
-                let id = catalog.createStartFolder(with: app.pinned)
-                // 搜尋中就原地建好；首頁才直接就地改名
-                if !model.searching { startRename(id) }
+        var folders: [TaskbarMenuItem] = prefs.startFolders.map { folder in
+            let inside = catalog.folderContains(folder.id, app.bundleID)
+            return TaskbarMenuItem(title: Self.folderName(folder), checked: inside) {
+                if inside { catalog.removeFromStartFolder(folder.id, app.bundleID) }
+                else { catalog.addToStartFolder(folder.id, app.pinned) }
             }
         }
-        Divider()
+        if !folders.isEmpty { folders.append(.separator) }
+        folders.append(TaskbarMenuItem(title: "新增資料夾") {
+            let id = catalog.createStartFolder(with: app.pinned)
+            // 搜尋中就原地建好；首頁才直接就地改名
+            if !model.searching { startRename(id) }
+        })
+        items.append(TaskbarMenuItem(title: "加入資料夾", children: folders))
+        items.append(.separator)
         if prefs.searchHiddenApps[app.bundleID] != nil {
-            Button("在搜尋結果中顯示") { prefs.searchHiddenApps.removeValue(forKey: app.bundleID) }
+            items.append(TaskbarMenuItem(title: "在搜尋結果中顯示") {
+                prefs.searchHiddenApps.removeValue(forKey: app.bundleID)
+            })
         } else {
-            Button("從搜尋結果隱藏") { prefs.searchHiddenApps[app.bundleID] = app.name }
+            items.append(TaskbarMenuItem(title: "從搜尋結果隱藏") { prefs.searchHiddenApps[app.bundleID] = app.name })
         }
-        Button("在 Finder 中顯示") { NSWorkspace.shared.activateFileViewerSelecting([app.url]) }
+        items.append(TaskbarMenuItem(title: "在 Finder 中顯示") {
+            NSWorkspace.shared.activateFileViewerSelecting([app.url])
+        })
+        return items
     }
+
+    /// 資料夾的右鍵選單（Task 8 的資料夾管理）：開啟 → 重新命名 → 放到工作列 → 新增 / 移除資料夾
+    private func folderItems(_ folder: StartFolder) -> [TaskbarMenuItem] {
+        var toTaskbar = TaskbarMenuItem(title: "放到工作列") {
+            catalog.addTaskbarWidget(.folder(folder.id), slot: .afterBar)
+        }
+        toTaskbar.enabled = TaskbarWidgetList.canAdd(.folder(folder.id), to: prefs.taskbarWidgets)
+        return [
+            TaskbarMenuItem(title: "開啟") { requestFlyout(.folder(folder.id)) }.asDefault(),
+            TaskbarMenuItem(title: "重新命名") { startRename(folder.id) },
+            toTaskbar,
+            .separator,
+            TaskbarMenuItem(title: "新增資料夾") { startRename(catalog.createStartFolder()) },
+            TaskbarMenuItem(title: "移除資料夾") {
+                TTLog("XP start 移除資料夾 \(folder.id)")
+                catalog.deleteStartFolder(folder.id)
+            },
+        ]
+    }
+
+    /// 除錯（`--xp-context-menu start`）：第一個已固定項目（沒有就第一個最近使用）的中心，視窗座標
+    private func debugRowPoint() -> CGPoint? {
+        let rows = frames.filter { $0.key.hasPrefix("pin:") || $0.key.hasPrefix("recent:") }
+        guard let first = rows.values.min(by: { $0.minY < $1.minY }) else { return nil }
+        return CGPoint(x: first.midX, y: first.midY)
+    }
+}
+
+/// 開始選單右鍵的問法：畫面在 onAppear 填好，控制器的面板 `onRightPress` / 層疊選單右鍵來問。
+/// 選單項目的動作會用到畫面自己的狀態（就地改名、層疊選單），所以由畫面來組
+@MainActor
+final class XPStartMenuContext {
+    /// 面板上一點（視窗座標，原點左上）→ 選單項；nil = 這裡不開 XP 選單
+    var items: ((CGPoint) -> [TaskbarMenuItem]?)?
+    /// 層疊選單（所有程式 / 資料夾）裡的 App、資料夾列
+    var appItems: ((LibraryApp) -> [TaskbarMenuItem])?
+    var folderItems: ((StartFolder) -> [TaskbarMenuItem])?
+    /// 除錯：第一列的中心（視窗座標）
+    var debugRowPoint: (() -> CGPoint?)?
 }
 
 /// 已固定清單的一列：App 或資料夾（id 同 `AppCatalog.startGridKeys` 的 key）

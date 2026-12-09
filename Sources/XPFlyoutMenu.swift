@@ -12,6 +12,7 @@ import SwiftUI
 /// - 第一層：所有程式 = 開始選單資料夾（▶）+ 所有 App（照主版「所有應用」的排序設定）；資料夾 = 裡面的 App
 /// - 滑過停 0.4s 或點一下資料夾列 → 開子層；停在別列 0.4s → 收子層；子層開著時觸發列維持反白
 /// - 點 App → `onLaunch`（開始選單控制器的啟動路徑：收選單、開 App）
+/// - 右鍵 App / 資料夾列 → `onContextMenu`（開始選單控制器開 XP 右鍵選單，項目同開始選單裡的）
 /// - Esc / 點外面 / 開始選單收起 → 全部收起（由 `StartMenuController` 呼叫）
 /// - 開啟淡入 0.15s 是唯一的動畫；反白瞬間切換
 ///
@@ -23,6 +24,8 @@ final class XPFlyoutMenu {
 
     /// 點了某個 App
     var onLaunch: ((LibraryApp) -> Void)?
+    /// 右鍵某一列（App / 資料夾）：開始選單控制器開 XP 右鍵選單
+    var onContextMenu: ((XPFlyoutItem) -> Void)?
     /// 最底層（第一層）的視窗層級；開始選單是 statusBar + 1，所以預設 + 2
     var baseLevel = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 2)
 
@@ -145,13 +148,8 @@ final class XPFlyoutMenu {
         wire(level)
         levels.append(level)
 
-        // 開啟淡入 0.15s（XP 版唯一的動畫）
-        panel.alphaValue = 0
-        panel.orderFront(nil)
-        NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = XPValues.menuFadeIn
-            panel.animator().alphaValue = 1
-        }
+        // 開啟淡入 0.15s（XP 版唯一的動畫，與右鍵選單共用）
+        panel.xpFadeIn()
         TTLog("XP flyout panel open depth=\(depth) \(kind) items=\(items.count) columns=\(columns.count) "
               + "rows=\(rows) colWidth=\(Int(width)) frame=\(Int(origin.x)),\(Int(origin.y)),"
               + "\(Int(size.width)),\(Int(size.height)) area=\(Int(area.minX)),\(Int(area.minY)),"
@@ -172,6 +170,14 @@ final class XPFlyoutMenu {
             defer { level.pressed = nil }
             guard let index, index == level.pressed else { return }
             self.choose(index, in: level)
+        }
+        // 右鍵：交給開始選單開 XP 右鍵選單；面板裡的右鍵一律吃掉
+        panel.onRightPress = { [weak self, weak level] location in
+            guard let self, let level,
+                  let index = level.model.index(at: self.viewPoint(location, in: level.panel)) else { return true }
+            TTLog("XP flyout 右鍵 \(level.model.items[index].title)")
+            self.onContextMenu?(level.model.items[index])
+            return true
         }
         let tracker = XPFlyoutTracker(frame: panel.contentView?.bounds ?? .zero)
         tracker.autoresizingMask = [.width, .height]

@@ -102,6 +102,10 @@ final class StartMenuController {
     private let flyouts = XPFlyoutMenu(library: .shared, prefs: .shared)
     /// 这次弹出时条的位置：层叠选单算可用范围时扣掉
     private var barFrame: NSRect?
+    /// XP 右键选单（开始菜单里的项目 / 资料夹 / 空白处 / 正在播放、层叠选单里的项目）
+    private let contextMenu = TaskbarMenuController()
+    /// 右键时问画面「这一点开哪些项」（画面 onAppear 填好）
+    private let context = XPStartMenuContext()
 
     /// 菜单收起时回调（条据此复位开始按钮的按下态、重新计自动隐藏）
     var onClose: (@MainActor () -> Void)?
@@ -167,7 +171,8 @@ final class StartMenuController {
                 SettingsWindowController.shared.show()
             },
             onDismiss: { [weak self] in self?.close() },
-            onFlyout: { [weak self] kind, anchor in self?.flyoutChanged(kind, anchor: anchor) }
+            onFlyout: { [weak self] kind, anchor in self?.flyoutChanged(kind, anchor: anchor) },
+            context: context
         )
         let host = FirstMouseHostingView(rootView: view)
         host.frame = NSRect(origin: .zero, size: size)
@@ -181,6 +186,58 @@ final class StartMenuController {
         panel.contentView = clip
         hosting = host
         flyouts.onLaunch = { [weak self] app in self?.launch(app) }
+        wireContextMenu()
+    }
+
+    // MARK: - 右键选单（XP）
+
+    /// 右键在窗口层判（同条）：面板上的点交给画面按各列上报的位置找出是哪一列，
+    /// 有项目就开 XP 选单；没有（搜索框、改名框）就照常落到系统的文字右键选单
+    private func wireContextMenu() {
+        panel.onRightPress = { [weak self] location in
+            guard let self, self.isVisible else { return false }
+            let point = CGPoint(x: location.x, y: self.panel.frame.height - location.y)
+            guard let items = self.context.items?(point) else { return false }
+            self.showContextMenu(items, at: NSEvent.mouseLocation)
+            return true
+        }
+        flyouts.onContextMenu = { [weak self] item in
+            guard let self, self.isVisible else { return }
+            let items: [TaskbarMenuItem]?
+            switch item.kind {
+            case .app(let app): items = self.context.appItems?(app)
+            case .folder(let folder): items = self.context.folderItems?(folder)
+            case .empty: items = nil
+            }
+            guard let items else { return }
+            self.showContextMenu(items, at: NSEvent.mouseLocation)
+        }
+        // 选单收起时 key 还给开始菜单（搜索框、Esc 照常）；开始菜单已经收了就不接
+        contextMenu.returnKey = { [weak self] in
+            guard let self, self.isVisible else { return false }
+            self.panel.makeKey()
+            return true
+        }
+        // 选单开着时 ⌘Tab / 点到别的 App：开始菜单失去 key 那一下被放过了（见 resignObserver），这里补收
+        contextMenu.onClose = { [weak self] in
+            guard let self, !self.contextMenu.lastCloseReturnedKey else { return }
+            DispatchQueue.main.async { if self.isVisible { self.close() } }
+        }
+    }
+
+    private func showContextMenu(_ items: [TaskbarMenuItem], at point: NSPoint) {
+        contextMenu.show(items: items, anchor: NSRect(origin: point, size: .zero),
+                         barFrame: barFrame ?? panel.frame, at: point)
+    }
+
+    /// 调试（`--xp-context-menu start`）：在第一个已固定项目上开右键选单（不用滑鼠也能截）
+    func debugOpenContextMenu() {
+        guard isVisible, let p = context.debugRowPoint?(), let items = context.items?(p) else {
+            TTLog("XP start 右键调试：没有可用的列")
+            return
+        }
+        let screen = NSPoint(x: panel.frame.minX + p.x, y: panel.frame.maxY - p.y)
+        showContextMenu(items, at: screen)
     }
 
     /// 开始菜单里的「所有程式」/ 资料夹列要飞出（或收起）层叠选单
@@ -266,6 +323,7 @@ final class StartMenuController {
 
     /// - Parameter animated: 调度中心 / 设置变更这类"整个场景要换"的场合传 false，直接消失
     func close(animated: Bool = true) {
+        contextMenu.close(returnKey: false)
         flyouts.closeAll()
         guard isVisible else {
             // 收起动画播到一半又要求立刻关：直接收尾
@@ -405,10 +463,14 @@ final class StartMenuController {
             }) { monitors.append(m) }
 
         // 焦点被别的窗口拿走（比如 ⌘Tab 到别处）
+        // 开自己的 XP 右键选单（它要接 key 处理 Esc / 方向键）不算
         resignObserver = NotificationCenter.default.addObserver(
             forName: NSWindow.didResignKeyNotification, object: panel, queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.close() }
+            MainActor.assumeIsolated {
+                guard let self, !self.contextMenu.isVisible else { return }
+                self.close()
+            }
         }
     }
 

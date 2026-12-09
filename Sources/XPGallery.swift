@@ -147,6 +147,8 @@ private struct XPGalleryView: View {
             XPMenuRow(title: "選中項目", selected: true, shortcut: "Ctrl+C")
             XPMenuRow(title: "停用項目", enabled: false)
             XPMenuRow(title: "停用 + 選中", selected: true, enabled: false)
+            XPMenuRow(title: "已勾選", checked: true)
+            XPMenuRow(title: "已勾選（選中）", selected: true, checked: true)
             XPMenuSeparator()
             XPMenuRow(title: "子選單", hasSubmenu: true)
             XPMenuRow(title: "子選單（選中）", selected: true, hasSubmenu: true)

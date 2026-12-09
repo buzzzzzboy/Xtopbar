@@ -280,6 +280,15 @@ enum XPValues {
     static let menuShadow: Tint = ("#000000", 0.35)     // 附錄未給
     /// 右鍵 / 層疊選單開啟的淡入（全 XP 版唯一的動畫）
     static let menuFadeIn: Double = 0.15
+    /// 右鍵選單寬的下限 / 上限：照最長的項目，視窗標題太長時截斷
+    static let menuMinWidth: CGFloat = 120              // 附錄未給
+    static let menuMaxWidth: CGFloat = 360              // 附錄未給
+    /// 勾選欄裡的 ✓（XP 是 7×7 的粗勾）
+    static let menuCheckSize = CGSize(width: 7, height: 7)  // 附錄未給
+    /// 右鍵選單滑過帶 ▶ 的項目停多久開子選單、停在別項多久收（XP 預設 MenuShowDelay 400ms）
+    static let menuSubmenuDelay: Double = 0.4           // 附錄未給
+    /// 子選單左緣疊進父選單的寬（XP 子選單和父選單邊框重疊一點）
+    static let menuSubmenuOverlap: CGFloat = 3          // 附錄未給
     /// 層疊選單（所有程式、資料夾）每欄寬的下限 / 上限：照最長的名稱，超過上限就截斷
     static let flyoutColumnMinWidth: CGFloat = 140      // 附錄未給
     static let flyoutColumnMaxWidth: CGFloat = 280      // 附錄未給

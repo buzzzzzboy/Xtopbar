@@ -179,9 +179,11 @@ struct XPMenuRow: View {
     let isDefault: Bool
     let hasSubmenu: Bool
     let shortcut: String?
+    /// 勾選欄畫 ✓（沒有圖示時才畫）
+    let checked: Bool
 
     init(title: String, icon: NSImage? = nil, selected: Bool = false, enabled: Bool = true,
-         isDefault: Bool = false, hasSubmenu: Bool = false, shortcut: String? = nil) {
+         isDefault: Bool = false, hasSubmenu: Bool = false, shortcut: String? = nil, checked: Bool = false) {
         self.title = title
         self.icon = icon
         self.selected = selected
@@ -189,6 +191,7 @@ struct XPMenuRow: View {
         self.isDefault = isDefault
         self.hasSubmenu = hasSubmenu
         self.shortcut = shortcut
+        self.checked = checked
     }
 
     private var textColor: Color {
@@ -202,6 +205,9 @@ struct XPMenuRow: View {
                 if let icon {
                     Image(nsImage: icon).resizable().interpolation(.high)
                         .frame(width: XPValues.menuIconSize, height: XPValues.menuIconSize)
+                } else if checked {
+                    XPCheckMark().fill(textColor)
+                        .frame(width: XPValues.menuCheckSize.width, height: XPValues.menuCheckSize.height)
                 }
             }
             .frame(width: icon == nil ? XPValues.menuTextLeading : XPValues.menuIconTextLeading)
@@ -237,6 +243,18 @@ struct XPSubmenuArrow: Shape {
         p.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
         p.closeSubpath()
         return p
+    }
+}
+
+/// 勾選欄的 ✓：XP 選單那個 7×7、筆畫約 3px 粗的勾（實心多邊形）
+struct XPCheckMark: Shape {
+    func path(in rect: CGRect) -> Path {
+        let u = rect.width / 6, v = rect.height / 6
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.minX + x * u, y: rect.minY + y * v) }
+        var path = Path()
+        path.addLines([p(0, 2), p(2, 4), p(6, 0), p(6, 2), p(2, 6), p(0, 4)])
+        path.closeSubpath()
+        return path
     }
 }
 

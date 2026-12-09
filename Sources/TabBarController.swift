@@ -244,7 +244,7 @@ final class TabBarController: TabBarHost {
             self.lastInteraction = Date()
             self.refreshPreviewAfterClick()
         }
-        // 右键标签：弹自绘菜单。空白处不接管，照旧落到整条的系统菜单
+        // 右键：一律弹 XP 自绘菜单（标签 / 小工具 / 背景 App 各自的，其它地方是整条的设定菜单）
         panel.onRightPress = { [weak self] locationInWindow in
             guard let self else { return false }
             WebSearchController.shared.close()
@@ -1341,10 +1341,17 @@ final class TabBarController: TabBarHost {
         lastInteraction = Date()
     }
 
-    /// 右键落在某个 App 标签上 → 弹它的菜单，返回 true；不在标签上返回 false
-    private func openTaskbarMenu(at point: NSPoint) -> Bool {
-        guard catalog.drag == nil,
-              catalog.tabFrames[AppCatalog.webSearchButtonID]?.contains(point) != true else { return false }
+    /// 右键：落在 App 标签 / 小工具 / 背景 App 上弹它们的菜单，其它地方（空白处、开始钮、
+    /// 搜索钮）弹整条的设定菜单（XP 版没有 SwiftUI contextMenu 了）。拖动中不弹，返回 false。
+    /// - Parameter cursor: 选单从这点开（AppKit 屏幕坐标）；不给就用当下的指针
+    @discardableResult
+    private func openTaskbarMenu(at point: NSPoint, cursor: NSPoint? = nil) -> Bool {
+        guard catalog.drag == nil else { return false }
+        let cursor = cursor ?? NSEvent.mouseLocation
+        guard catalog.tabFrames[AppCatalog.webSearchButtonID]?.contains(point) != true else {
+            openBarMenu(cursor: cursor)
+            return true
+        }
         // 小工具：自己的菜单（不落到整条的 SwiftUI contextMenu）
         if let (widget, _) = catalog.widgetHit(at: point), let rect = catalog.tabFrames[widget.hitID] {
             hidePreview()
@@ -1355,10 +1362,10 @@ final class TabBarController: TabBarHost {
             let anchor = NSRect(x: panel.frame.minX + rect.minX, y: panel.frame.maxY - rect.maxY,
                                 width: rect.width, height: rect.height)
             taskbarMenu.show(items: TaskbarWidgetMenu.items(for: widget, catalog: catalog),
-                             anchor: anchor, barFrame: panel.frame)
+                             anchor: anchor, barFrame: panel.frame, at: cursor)
             return true
         }
-        // XP 通知区展开的背景 App 图示：只有「結束」一项（Task 10 换成 XP 选单外观）
+        // XP 通知区展开的背景 App 图示：只有「結束」一项
         if let bg = catalog.backgroundEntry(at: point),
            let rect = catalog.tabFrames[AppCatalog.backgroundID(bg.pid)] {
             hidePreview()
@@ -1369,11 +1376,14 @@ final class TabBarController: TabBarHost {
                                 width: rect.width, height: rect.height)
             TTLog("tray 右键背景 App \(bg.appID) pid=\(bg.pid)")
             taskbarMenu.show(items: [TaskbarMenuItem(title: "結束") { [catalog] in catalog.terminate(bg) }],
-                             anchor: anchor, barFrame: panel.frame)
+                             anchor: anchor, barFrame: panel.frame, at: cursor)
             return true
         }
         // 用 entry(at:) 找：命中区域表里还有按钮区范围、通知区这些保留 id，直接扫表可能先扫到它们
-        guard let entry = catalog.entry(at: point), let rect = catalog.tabFrames[entry.id] else { return false }
+        guard let entry = catalog.entry(at: point), let rect = catalog.tabFrames[entry.id] else {
+            openBarMenu(cursor: cursor)
+            return true
+        }
 
         hidePreview()
         closeStartMenu()
@@ -1388,7 +1398,7 @@ final class TabBarController: TabBarHost {
             TaskbarAppMenu.items(for: entry, windows: windows, catalog: catalog)
         }
         let snapshot = TaskbarAppMenu.windows(for: entry, region: region)
-        taskbarMenu.show(items: build(snapshot), anchor: anchor, barFrame: panel.frame)
+        taskbarMenu.show(items: build(snapshot), anchor: anchor, barFrame: panel.frame, at: cursor)
         guard entry.isRunning else { return true }
 
         // 快照最多落后几秒：现查一遍，窗口有变化就换上新列表
@@ -1410,6 +1420,46 @@ final class TabBarController: TabBarHost {
             self.taskbarMenu.update(items: build(fresh))
         }
         return true
+    }
+
+    /// 条的空白处（含开始钮、搜索钮）右键：整条的设定菜单，内容同主版 `TabBarView` 空白处的菜单
+    private func openBarMenu(cursor: NSPoint) {
+        hidePreview()
+        closeStartMenu()
+        folder.close(animated: false)
+        folderWidget.close(animated: false)
+        lastInteraction = Date()
+        let anchor = NSRect(origin: cursor, size: .zero)
+        taskbarMenu.show(items: XPBarMenu.items(catalog: catalog, prefs: prefs),
+                         anchor: anchor, barFrame: panel.frame, at: cursor)
+    }
+
+    /// 调试：`--xp-context-menu button|quick|bar|start` 不用滑鼠开一个 XP 右键菜单（被动截图用）。
+    /// button = 第一个工作列按钮（并展开第一个子菜单）、quick = 第一个快速启动、bar = 按钮区右边的空白处、
+    /// start = 开开始菜单，在第一个已固定项目上开
+    func debugOpenContextMenu(_ kind: String) {
+        let screenPoint = { (p: CGPoint) in NSPoint(x: self.panel.frame.minX + p.x, y: self.panel.frame.maxY - p.y) }
+        switch kind {
+        case "start":
+            if !startMenu.isVisible { toggleStartMenu(search: false) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+                self?.startMenu.debugOpenContextMenu()
+            }
+        case "bar":
+            guard let area = catalog.tabFrames[AppCatalog.xpButtonAreaID] else { TTLog("XP menu debug：没有按钮区"); return }
+            let p = CGPoint(x: area.maxX - 20, y: area.midY)
+            openTaskbarMenu(at: NSPoint(x: p.x, y: p.y), cursor: screenPoint(p))
+        default:
+            let category: AppCategory = kind == "quick" ? .pinned : .other
+            guard let entry = catalog.groups.first(where: { $0.category == category })?.entries.first,
+                  let rect = catalog.tabFrames[entry.id] else { TTLog("XP menu debug：找不到 \(kind) 的按钮"); return }
+            let p = CGPoint(x: rect.midX, y: rect.midY)
+            openTaskbarMenu(at: NSPoint(x: p.x, y: p.y), cursor: screenPoint(p))
+            guard kind == "button" else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+                self?.taskbarMenu.debugOpenFirstSubmenu()
+            }
+        }
     }
 
     // MARK: - 对外动作（右键菜单 / 状态栏菜单）

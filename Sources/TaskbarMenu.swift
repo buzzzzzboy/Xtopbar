@@ -22,8 +22,21 @@ struct TaskbarMenuItem {
     var optionTitle: String?
     var optionSymbol: String?
     var optionAction: (() -> Void)?
+    /// XP：停用项目灰字、点了不做事（滑过照样反白）
+    var enabled = true
+    /// XP：预设动作粗体（同点一下的效果，例如「開啟」）
+    var isDefault = false
+    /// XP：靠右的快捷键文字
+    var shortcut: String?
 
-    var selectable: Bool { kind == .item && (action != nil || !children.isEmpty) }
+    var selectable: Bool { kind == .item && enabled && (action != nil || !children.isEmpty) }
+
+    /// 标成预设动作（XP 粗体）
+    func asDefault() -> TaskbarMenuItem {
+        var item = self
+        item.isDefault = true
+        return item
+    }
 
     static let separator = TaskbarMenuItem(kind: .separator)
     static func header(_ title: String) -> TaskbarMenuItem { TaskbarMenuItem(kind: .header, title: title) }
@@ -220,8 +233,8 @@ final class TaskbarMenuController {
     private let subModel = TaskbarMenuModel()
     private let mainPanel: FloatingPanel
     private let subPanel: FloatingPanel
-    private let mainHost: FirstMouseHostingView<TaskbarMenuView>
-    private let subHost: FirstMouseHostingView<TaskbarMenuView>
+    private let mainHost: FirstMouseHostingView<XPMenuView>
+    private let subHost: FirstMouseHostingView<XPMenuView>
 
     private var monitors: [Any] = []
     private var observers: [NSObjectProtocol] = []
@@ -231,23 +244,29 @@ final class TaskbarMenuController {
     private var subParent: Int?
     /// 键盘焦点在子菜单
     private var keyInSub = false
-    private var anchor: NSRect = .zero
-    private var barFrame: NSRect = .zero
+    /// XP：选单从这一点往右下开（AppKit 屏幕坐标，通常是右键当下的指针）
+    private var cursor: NSPoint = .zero
 
     var onOpen: (() -> Void)?
     var onClose: (() -> Void)?
+    /// 收起时把 key 还给谁（开始菜单里右键：还给开始菜单，搜索框 / Esc 照常用）。
+    /// 回 false = 没接（对方已经收了），照旧把键盘交还前台 App
+    var returnKey: (() -> Bool)?
+    /// 上一次收起时 key 有没有还回去（没有 = 点到别的 App / 切走了，开始菜单据此跟着收）
+    private(set) var lastCloseReturnedKey = false
 
     var isVisible: Bool { mainPanel.isVisible }
 
     init() {
         mainPanel = FloatingPanel(contentRect: NSRect(x: 0, y: 0, width: 220, height: 100))
         subPanel = FloatingPanel(contentRect: NSRect(x: 0, y: 0, width: 220, height: 100))
-        mainHost = FirstMouseHostingView(rootView: TaskbarMenuView(items: [], model: mainModel, prefs: .shared))
-        subHost = FirstMouseHostingView(rootView: TaskbarMenuView(items: [], model: subModel, prefs: .shared))
+        mainHost = FirstMouseHostingView(rootView: XPMenuView(items: [], model: mainModel, prefs: .shared))
+        subHost = FirstMouseHostingView(rootView: XPMenuView(items: [], model: subModel, prefs: .shared))
 
         for (panel, host) in [(mainPanel, mainHost), (subPanel, subHost)] {
             panel.level = .popUpMenu
-            panel.hasShadow = true
+            // XP：阴影由 `XPMenuPanel` 自己画在右下（视窗多留那一圈），不用系统阴影
+            panel.hasShadow = false
             panel.animationBehavior = .none
             host.frame = NSRect(origin: .zero, size: panel.frame.size)
             host.autoresizingMask = [.width, .height]
@@ -305,11 +324,12 @@ final class TaskbarMenuController {
 
     // MARK: - 开 / 关
 
-    /// anchor：标签在屏幕上的位置；barFrame：整条的位置（决定往上还是往下弹）
-    func show(items: [TaskbarMenuItem], anchor: NSRect, barFrame: NSRect) {
-        if isVisible { close() }
-        self.anchor = anchor
-        self.barFrame = barFrame
+    /// anchor：标签在屏幕上的位置；barFrame：整条的位置。
+    /// XP：选单照 XP 从指针往右下开（放不下往左 / 往上翻，工作列上就是往上开），
+    /// `point` 是右键当下的指针（AppKit 屏幕坐标）；不给就从 anchor 中心开（调试入口）
+    func show(items: [TaskbarMenuItem], anchor: NSRect, barFrame: NSRect, at point: NSPoint? = nil) {
+        if isVisible { close(returnKey: false) }
+        cursor = point ?? NSPoint(x: anchor.midX, y: anchor.midY)
         let optionDown = NSEvent.modifierFlags.contains(.option)
         for model in [mainModel, subModel] {
             model.highlighted = nil
@@ -320,9 +340,9 @@ final class TaskbarMenuController {
         keyInSub = false
         subParent = nil
         let frame = setContent(TaskbarMenuItem.tidy(items), sub: false)
-        let upward = DockGeometry.opensUpward(barFrame: barFrame, visible: visibleFrame(for: anchor))
-        // 同 Windows 11：从条那一侧滑出来一点点
-        present(mainPanel, at: frame, slide: CGSize(width: 0, height: upward ? -10 : 10))
+        present(mainPanel, at: frame)
+        TTLog("XP menu open cg=\(Int(frame.minX)),\(Int(Self.primaryTop - frame.maxY)) items="
+              + mainModel.items.map { $0.kind == .separator ? "—" : $0.title }.joined(separator: "|"))
         // 刚收起又马上打开（右键另一个标签）：交还键盘的那段时间还没过，先结束它，不然拿不到 key
         FloatingPanel.handingKeyBack = false
         mainPanel.makeKey()
@@ -341,13 +361,20 @@ final class TaskbarMenuController {
         mainPanel.setFrame(frame, display: true)
     }
 
-    func close() {
+    /// - Parameter returnKey: 点到别的 App / 切 App 收起时传 false：键盘别再抢回来
+    func close(returnKey: Bool = true) {
         guard mainPanel.isVisible else { return }
         removeMonitors()
         hoverWork?.cancel()
         pendingPress = nil
         closeSub()
-        mainPanel.orderOutHandingKeyBack()
+        TTLog("XP menu close returnKey=\(returnKey)")
+        lastCloseReturnedKey = returnKey && self.returnKey?() == true
+        if lastCloseReturnedKey {
+            mainPanel.orderOut(nil)
+        } else {
+            mainPanel.orderOutHandingKeyBack()
+        }
         onClose?()
     }
 
@@ -359,37 +386,36 @@ final class TaskbarMenuController {
         model.items = items
         // 不清 rowFrames：换内容后行的位置要是没变，SwiftUI 不会再报一次，清掉就再也点不中了。
         // 位置变了它自然会报新的
-        host.rootView = TaskbarMenuView(items: items, model: model, prefs: .shared)
+        host.rootView = XPMenuView(items: items, model: model, prefs: .shared)
         host.layoutSubtreeIfNeeded()
         let size = host.fittingSize
-        return DockGeometry.popupFrame(size: size, anchorX: anchor.midX, alignLeft: false,
-                                       barFrame: barFrame, visible: visibleFrame(for: anchor),
-                                       gap: TTLayout.s(6))
+        // XP：左上角贴指针往右下开；fittingSize 含右下阴影那一圈，摆位置时只算选单本身
+        let shadow = XPValues.menuShadowOffset
+        let menu = CGSize(width: size.width - shadow, height: size.height - shadow)
+        let top = Self.primaryTop
+        let origin = XPMenuLayout.contextOrigin(point: CGPoint(x: cursor.x, y: top - cursor.y), size: menu,
+                                                screen: menuArea(around: cursor))
+        return NSRect(x: origin.x, y: top - origin.y - size.height, width: size.width, height: size.height)
     }
 
-    private func visibleFrame(for rect: NSRect) -> NSRect {
-        let screen = NSScreen.screens.first { $0.frame.intersects(rect) } ?? NSScreen.main
-        return screen?.visibleFrame ?? rect
+    /// 主屏顶（AppKit ↔ CG 换算：CG y = 主屏顶 − AppKit y）
+    private static var primaryTop: CGFloat { NSScreen.screens.first?.frame.maxY ?? 0 }
+
+    /// 指针所在屏能摆选单的范围（CG 坐标）：整块屏扣掉顶上的菜单栏；
+    /// 底下不扣 —— XP 的选单可以盖在工作列 / Dock 上
+    private func menuArea(around point: NSPoint) -> CGRect {
+        let screen = NSScreen.screens.first { NSMouseInRect(point, $0.frame, false) }
+            ?? NSScreen.main ?? NSScreen.screens.first
+        guard let screen else { return CGRect(x: point.x - 500, y: 0, width: 1000, height: 1000) }
+        let frame = screen.frame
+        let maxY = min(frame.maxY, screen.visibleFrame.maxY)
+        return CGRect(x: frame.minX, y: Self.primaryTop - maxY, width: frame.width, height: maxY - frame.minY)
     }
 
-    private func present(_ panel: FloatingPanel, at frame: NSRect, slide: CGSize) {
-        let animated = Preferences.shared.animationsEnabled
-            && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        guard animated else {
-            panel.alphaValue = 1
-            panel.setFrame(frame, display: true)
-            panel.orderFrontRegardless()
-            return
-        }
-        panel.alphaValue = 0
-        panel.setFrame(frame.offsetBy(dx: slide.width, dy: slide.height), display: true)
-        panel.orderFrontRegardless()
-        NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = 0.16
-            ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.1, 0.9, 0.2, 1)
-            panel.animator().alphaValue = 1
-            panel.animator().setFrame(frame, display: true)
-        }
+    /// XP：不滑动，只淡入 0.15s（同层叠选单）
+    private func present(_ panel: FloatingPanel, at frame: NSRect) {
+        panel.setFrame(frame, display: true)
+        panel.xpFadeIn(regardless: true)
     }
 
     // MARK: - 子菜单
@@ -406,21 +432,21 @@ final class TaskbarMenuController {
         subModel.pointerRow = nil
         setContent(item.children, sub: true)
         let size = subHost.fittingSize
+        let shadow = XPValues.menuShadowOffset
+        let overlap = XPValues.menuSubmenuOverlap
+        let pad = XPValues.menuPanelPadding
         let main = mainPanel.frame
-        let visible = visibleFrame(for: main)
-        let rowTop = main.maxY - row.minY
-        // 子菜单第一行和父项对齐（扣掉菜单上下的内边距）
-        var y = rowTop + TTLayout.s(4) - size.height
-        y = max(visible.minY + 4, min(y, visible.maxY - size.height - 4))
-        // 默认往右，右边放不下就往左
-        var x = main.maxX + TTLayout.s(2)
-        var slide = -6.0
-        if x + size.width > visible.maxX - 4 {
-            x = main.minX - TTLayout.s(2) - size.width
-            slide = 6
-        }
-        present(subPanel, at: NSRect(x: x, y: y, width: size.width, height: size.height),
-                slide: CGSize(width: slide, height: 0))
+        let top = Self.primaryTop
+        // 父选单本身（不含阴影）在 CG 坐标里的位置；子选单第一项和父项对齐（扣掉面板内上缘），
+        // 默认往右、和父选单边框叠一点，右边放不下就往左（`XPMenuLayout.origin` 同层叠选单）
+        let anchor = CGRect(x: main.minX + overlap, y: top - main.maxY + row.minY - pad,
+                            width: main.width - shadow - overlap * 2, height: row.height)
+        let menu = CGSize(width: size.width - shadow, height: size.height - shadow)
+        let origin = XPMenuLayout.origin(anchor: anchor, size: menu, screen: menuArea(around: cursor))
+        present(subPanel, at: NSRect(x: origin.x, y: top - origin.y - size.height,
+                                     width: size.width, height: size.height))
+        TTLog("XP submenu open cg=\(Int(origin.x)),\(Int(origin.y)) parent=\(item.title) items="
+              + item.children.map { $0.kind == .separator ? "—" : $0.title }.joined(separator: "|"))
     }
 
     private func closeSub() {
@@ -436,7 +462,8 @@ final class TaskbarMenuController {
 
     private func hover(_ index: Int, sub: Bool) {
         let model = self.model(sub: sub)
-        guard model.items.indices.contains(index), model.items[index].selectable else { return }
+        // XP：停用项目滑过照样反白（点了不做事，见 onPress 的 selectable）
+        guard model.items.indices.contains(index), model.items[index].kind == .item else { return }
         hoverWork?.cancel()
         model.highlighted = index
         if sub {
@@ -456,7 +483,8 @@ final class TaskbarMenuController {
             }
         }
         hoverWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + (item.children.isEmpty ? 0.25 : 0.12), execute: work)
+        // XP：停 0.4s（MenuShowDelay）才开 / 收子选单
+        DispatchQueue.main.asyncAfter(deadline: .now() + XPValues.menuSubmenuDelay, execute: work)
     }
 
     private func hoverEnd(_ index: Int, sub: Bool) {
@@ -473,12 +501,15 @@ final class TaskbarMenuController {
         let model = self.model(sub: sub)
         guard model.items.indices.contains(index) else { return }
         let item = model.items[index]
+        // 停用项目（XP 灰字）：回车落在它上面也不做事
+        guard item.selectable else { return }
         if !item.children.isEmpty {
             hoverWork?.cancel()
             openSub(for: index)
             return
         }
         let action = model.optionDown ? item.optionAction ?? item.action : item.action
+        TTLog("XP menu choose \(model.optionDown ? item.optionTitle ?? item.title : item.title)")
         close()
         // 菜单先收掉再做事：动作可能会激活别的 App / 改固定列表
         DispatchQueue.main.async { action?() }
@@ -526,16 +557,16 @@ final class TaskbarMenuController {
                 return event
             }) { monitors.append(m) }
 
-        // 点到别的 App（桌面、其它窗口）
+        // 点到别的 App（桌面、其它窗口）：键盘不抢回来
         if let m = NSEvent.addGlobalMonitorForEvents(
             matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown], handler: { [weak self] _ in
-                DispatchQueue.main.async { self?.close() }
+                DispatchQueue.main.async { self?.close(returnKey: false) }
             }) { monitors.append(m) }
 
         let ws = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didActivateApplicationNotification, NSWorkspace.activeSpaceDidChangeNotification] {
             observers.append(ws.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.close() }
+                MainActor.assumeIsolated { self?.close(returnKey: false) }
             })
         }
         // key 被别的窗口拿走（⌘Tab 之类）。转给子菜单不算
@@ -545,7 +576,7 @@ final class TaskbarMenuController {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 let key = NSApp.keyWindow
-                if key !== self.mainPanel, key !== self.subPanel { self.close() }
+                if key !== self.mainPanel, key !== self.subPanel { self.close(returnKey: false) }
             }
         })
     }
@@ -596,6 +627,14 @@ final class TaskbarMenuController {
             return false
         }
         return true
+    }
+
+    /// 调试（`--xp-context-menu`）：把第一个带 ▶ 的项目反白并展开子选单（不用滑鼠也能截子选单）
+    func debugOpenFirstSubmenu() {
+        guard isVisible, let index = mainModel.items.firstIndex(where: { !$0.children.isEmpty }) else { return }
+        mainModel.highlighted = index
+        openSub(for: index)
+        TTLog("XP menu debug 展开子选单 \(mainModel.items[index].title)")
     }
 
     private func enterSub(_ index: Int) {

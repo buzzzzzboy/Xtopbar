@@ -30,6 +30,25 @@ enum XPMenuLayout {
         return CGPoint(x: x, y: y)
     }
 
+    /// 右鍵選單左上角的位置（XP 的 TrackPopupMenu：選單從指標往右下開）：
+    /// - 預設左上角貼在指標
+    /// - 右邊放不下 → 右緣貼指標往左開；左邊也放不下 → 貼螢幕左緣
+    /// - 下面放不下（工作列上右鍵）→ 下緣貼指標往上開；上面也放不下 → 貼螢幕頂
+    /// - Parameter screen: 指標所在螢幕的可用範圍
+    static func contextOrigin(point: CGPoint, size: CGSize, screen: CGRect) -> CGPoint {
+        var x = point.x
+        if x + size.width > screen.maxX {
+            x = point.x - size.width
+            if x < screen.minX { x = screen.minX }
+        }
+        var y = point.y
+        if y + size.height > screen.maxY {
+            y = point.y - size.height
+            if y < screen.minY { y = screen.minY }
+        }
+        return CGPoint(x: x, y: y)
+    }
+
     /// 每欄的寬：照最寬的項目；欄數多到總寬超過螢幕時，每欄縮到剛好放得下（字截斷），
     /// 直立的小螢幕上 App 再多也不會跑出螢幕
     static func columnWidth(natural: CGFloat, columns: Int, screenWidth: CGFloat) -> CGFloat {
