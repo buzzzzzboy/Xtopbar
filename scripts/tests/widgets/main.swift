@@ -610,5 +610,47 @@ do {
     check(delivered == 0, "multitouchOrdinaryUseDropped")
 }
 
+// missionControl*：系统 Dock 露出来（App 要求注意、鼠标碰底边）不能当成调度中心
+do {
+    typealias MC = MissionControlDetection
+    let screen = CGSize(width: 1710, height: 1112), second = CGSize(width: 2560, height: 1440)
+    let dock = MC.Window(owner: "Dock", layer: 20, size: screen)
+    let manager = MC.Window(owner: "WindowManager", layer: 19, size: screen)
+    func active(_ ids: [String]?, _ windows: [MC.Window]) -> Bool {
+        MC.isActive(dockIdentifiers: ids, windows: windows, screens: [screen, second])
+    }
+    check(!active([], [dock]), "missionControlDockRevealIsNotActive")
+    check(!active(["somethingElse"], [dock]), "missionControlUnknownGroupIsNotActive")
+    check(active(["mc"], [dock, manager]), "missionControlActive")
+    check(active(["appexpose"], [dock, manager]), "missionControlAppExposeActive")
+    check(active(["mc"], [MC.Window(owner: "Dock", layer: 20, size: second)]), "missionControlOnSecondScreen")
+    check(!active(["mc"], []), "missionControlNeedsDockWindow")
+    check(!active([], [dock, manager]), "missionControlIdentifiersWinOverWindows")
+    // 问不到无障碍树（没权限 / Dock 没回应）：退回看 WindowManager 的窗口
+    check(active(nil, [dock, manager]), "missionControlFallbackActive")
+    check(!active(nil, [dock]), "missionControlFallbackDockReveal")
+    check(!active(nil, [dock, MC.Window(owner: "WindowManager", layer: 14, size: CGSize(width: 1710, height: 134))]),
+          "missionControlFallbackIgnoresSmallWindow")
+    check(!MC.dockCoversScreen([MC.Window(owner: "Dock", layer: 20, size: CGSize(width: 800, height: 80))], screens: [screen]),
+          "missionControlSmallDockWindow")
+}
+
+// usableArea*：Dock 自动隐藏时不扣它的位子（系统会把调度中心里露出来的 Dock 算进 visibleFrame）
+do {
+    let screen = CGRect(x: 0, y: 0, width: 1710, height: 1112)
+    let normal = CGRect(x: 0, y: 0, width: 1710, height: 1074)
+    let stale = CGRect(x: 0, y: 50, width: 1710, height: 1024)
+    check(UsableArea.rect(screen: screen, visible: stale, dockAutohides: true) == normal, "usableAreaIgnoresHiddenDock")
+    check(UsableArea.rect(screen: screen, visible: normal, dockAutohides: true) == normal, "usableAreaUnchangedWhenDockHidden")
+    check(UsableArea.rect(screen: screen, visible: stale, dockAutohides: false) == stale, "usableAreaKeepsShownDock")
+    // Dock 停在左边：左右都还给条
+    check(UsableArea.rect(screen: screen, visible: CGRect(x: 60, y: 0, width: 1650, height: 1074), dockAutohides: true) == normal,
+          "usableAreaIgnoresHiddenSideDock")
+    // 副屏原点不在 (0,0)
+    let second = CGRect(x: -2560, y: 300, width: 2560, height: 1440)
+    check(UsableArea.rect(screen: second, visible: CGRect(x: -2560, y: 350, width: 2560, height: 1365), dockAutohides: true)
+          == CGRect(x: -2560, y: 300, width: 2560, height: 1415), "usableAreaOnSecondScreen")
+}
+
 if failures > 0 { print("\(failures) FAILED"); exit(1) }
 print("ALL PASS")

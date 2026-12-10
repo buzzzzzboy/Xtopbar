@@ -81,6 +81,12 @@ enum SystemDock {
         return alert.runModal() == .alertFirstButtonReturn
     }
 
+    /// 系统 Dock 现在是不是自动隐藏（不管是用户自己设的还是我们改的）。
+    /// 摆条时每次都会问，走 CFPreferences，不像下面那样起一个 `defaults` 进程
+    static var autohides: Bool {
+        CFPreferencesGetAppBooleanValue("autohide" as CFString, domain as CFString, nil)
+    }
+
     // MARK: - defaults
 
     private static func readBool(_ key: String) -> Bool? {
@@ -120,5 +126,12 @@ enum SystemDock {
         p.executableURL = URL(fileURLWithPath: "/usr/bin/killall")
         p.arguments = ["Dock"]
         try? p.run()
+    }
+}
+
+extension NSScreen {
+    /// 摆条用的可用区，见 `UsableArea`
+    @MainActor var usableFrame: CGRect {
+        UsableArea.rect(screen: frame, visible: visibleFrame, dockAutohides: SystemDock.autohides)
     }
 }

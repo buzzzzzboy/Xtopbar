@@ -29,6 +29,8 @@ Sources/
   WindowPresence.swift       哪些執行中的 App 沒有視窗（「只顯示有視窗的 App」）
   PreviewController.swift    視窗預覽浮層（模型 + 檢視 + 面板 + 點選切視窗）
   PreviewPolicy.swift        視窗預覽模式：懸停彈不彈的判斷 + 舊開關搬遷（純邏輯，可離線測）
+  MissionControlDetection.swift 指揮中心開沒開的判斷（純邏輯，可離線測）
+  UsableArea.swift           條能用的區域：Dock 自動隱藏時不扣它的位子（純邏輯，可離線測）
   PlayerMenuMatch.swift      在播放器選單列裡認出播放 / 下一首 / 上一首（靠快捷鍵，純邏輯，可離線測）
   PlayerControl.swift        用 AX 按指定播放器的播放選單；沒授權 / 認不出才退回媒體鍵
   WindowSwitcher.swift       ⌥Tab 視窗切換器（取窗口 + 格狀排版 + 檢視 + 會話控制）
@@ -341,9 +343,11 @@ Google Chrome          2              7
 
 | 函式 | 頂部 | 底部 |
 |---|---|---|
-| `barFrame` | `visible.maxY - inset - height`（選單列正下方） | `visible.minY + inset`（系統 Dock 常駐時 visibleFrame 已經讓出它的位置，不會疊） |
+| `barFrame` | `visible.maxY - inset - height`（選單列正下方） | `visible.minY + inset`（系統 Dock 常駐時可用區已經讓出它的位置，不會疊） |
 | `hotZone` | 選單列中央、寬度可調（預設 120pt，免得誤觸狀態圖示），上邊界越出螢幕 2pt | 底邊一條 6pt 高的窄帶，向下越出 2pt（同樣是半開區間的坑），寬度 = max(條寬, 設定值) —— 底邊沒有狀態圖示可誤觸 |
 | `slideSign` | +1（從上方落下） | −1（從下方升起） |
+
+`visible` 用 `NSScreen.usableFrame`（`UsableArea`），**不要直接拿 `visibleFrame`**：指揮中心 / App Exposé 開著、Dock 露出來時如果有 App 啟動，系統會把 Dock 的高度（實測 50pt）從 `visibleFrame` 扣掉，Dock 收回去後不會馬上改回來，要等 Dock 下次變動（測試 App 結束、Dock 縮回時 4~6 秒，遇過好幾分鐘）。這段時間新開的程序讀到的也是錯值，重讀沒用，條會懸在高處壓住視窗。自動隱藏的 Dock 本來就不佔位子，所以 `com.apple.dock autohide` 開著時只扣選單列那一邊。
 
 預覽和開始選單往哪邊彈，**看條的實際位置而不是設定**（`opensUpward`：條在螢幕下半部就向上）。彈出面板統一走 `popupFrame` 擺位 + 夾進可用區。預覽面板順手改成按"主面板所在螢幕"夾邊界，不再用會跟著鍵盤焦點漂的 `NSScreen.main`。
 
@@ -370,7 +374,7 @@ Google Chrome          2              7
 - 已安裝 App 索引（`AppLibrary`）：直接掃 `/Applications`、`/System/Applications`、`/System/Library/CoreServices/Applications`、`/System/Cryptexes/App/System/Applications`（macOS 13+ 的 Safari）、`~/Applications` 往下 4 層以內的 `.app`（符號連結先解析到真身），外加套在 App 包 `Contents/Applications`、`Contents/Developer/Applications` 裡的獨立 App（Xcode 的 Simulator、Instruments…，選單列輔助程序不收），再單獨補上 CoreServices 根下的 Finder；Finder、Safari 最後按 bundle id 向 LaunchServices 兜底查一次。純背景 App（`LSBackgroundOnly`）不收，按 bundle id 去重。
 - App 顯示名（`AppNames`）：Xtopbar 自己沒有本地化，系統介面（`FileManager.displayName`、`NSRunningApplication.localizedName`）會按呼叫方程序能用的語言挑名字，結果總是英文。這裡改為拿 `Locale.preferredLanguages` 直接匹配目標 App 的 `InfoPlist.loctable`（macOS 14+ 系統 App）或 `<語言>.lproj/InfoPlist.strings`，讀 `CFBundleDisplayName` / `CFBundleName`；開始選單、條上的標籤、固定項都走它，找不到再退回原來的名字。分類仍按系統介面給的名字判定。Info.plist 另開了 `CFBundleAllowMixedLocalizations`。
 - 「所有應用」排序（`Preferences.startMenuSort`）：名稱 / 最近加入 / 最近更新。掃描時記每個 App 的加入時間（`addedToDirectoryDate`，沒有就用建立時間）和更新時間（加入時間、包與 `Contents/Info.plist` 修改時間取最新）。加入時間在 App 更新換包後會重新整理，所以第一次見到某個 App 時把時間存進 `appFirstSeen`（bundle id → 秒），之後「最近加入」一直用存下的那個；功能剛上線時沒有歷史，只能以當時的加入時間為起點。分組見 `StartMenuIndex.dateSections`。
-- 指揮中心讓位（`MissionControlWatcher`）：沒有公開 API，兩路一起看。主力是視窗：指揮中心 / App Exposé 開著時 Dock 會鋪一張 layer 20、蓋滿整塊螢幕的視窗（平時 Dock 沒有這種視窗，自己的 Dock 條只有一條），0.15 秒輪詢一次 `CGWindowListCopyWindowInfo`（不到 1ms，不讀標題所以不需要螢幕錄製權限），只在看到的狀態變了才動。macOS 27 起下面的無障礙通知掛得上卻不再發，只能靠這一路。另一路是 Dock 程序無障礙物件的私有通知 `AXExposeShowAllWindows` / `AXExposeShowFrontWindows`（進入）、`AXExposeShowDesktop` / `AXExposeExit`（退出），yabai 同款。Dock 重啟後 pid 變了觀察者作廢，所以盯 Dock 的啟動通知重掛，另有 5 秒輪詢兜底（權限後給、漏通知）。萬一丟了退出通知：指揮中心開著時前景 App 變了（點視窗 / 切 App 必然退出它），1 秒後還沒等到退出、Dock 的全螢幕視窗也不在了，就按已退出處理。進入時條走 `hide(fade:)` 淡出、期間 tick / 喚出 / 巡檢全部暫停；退出時常駐類模式 `beginReveal(fade:)` 淡入。不用 Spotlight：索引被關掉 / 重建中時會返回空。啟動時掃一次，之後每次開啟選單超過 60 秒就背景重掃
+- 指揮中心讓位（`MissionControlWatcher`）：沒有公開 API，兩路一起看。主力是 0.15 秒一次的輪詢，判斷在純邏輯的 `MissionControlDetection`，兩個條件都要成立：(1) Dock 有一張 layer 20、蓋滿整塊螢幕的視窗在螢幕上（`CGWindowListCopyWindowInfo`，不到 1ms，不讀標題所以不需要螢幕錄製權限）；(2) Dock 無障礙樹最上層多出 AXIdentifier 是 `mc`（指揮中心）或 `appexpose`（App Exposé）的 AXGroup。**只看 (1) 會誤判**：macOS 27 實測，Dock 條本身就畫在那張全螢幕視窗裡，自動隱藏的 Dock 露出來（App `requestUserAttention` 彈跳）和指揮中心看到的是同一張（視窗編號相同、各欄位沒差），v2.19.0 以前條會在 App 要求注意時整條淡出。(1) 留著當前提，Dock 藏著時就不用去問 Dock；問無障礙樹走 0.1 秒逾時，免得 Dock 卡住時拖住主執行緒。問不到（沒有輔助使用權限、Dock 沒回應）退回看 WindowManager 有沒有一張 layer 19 的全螢幕視窗（指揮中心 / App Exposé 才有；顯示桌面那張是 layer 18）。只在看到的狀態變了才動。macOS 27 起下面的無障礙通知掛得上卻不再發，只能靠這一路。另一路是 Dock 程序無障礙物件的私有通知 `AXExposeShowAllWindows` / `AXExposeShowFrontWindows`（進入）、`AXExposeShowDesktop` / `AXExposeExit`（退出），yabai 同款。Dock 重啟後 pid 變了觀察者作廢，所以盯 Dock 的啟動通知重掛，另有 5 秒輪詢兜底（權限後給、漏通知）。萬一丟了退出通知：指揮中心開著時前景 App 變了（點視窗 / 切 App 必然退出它），1 秒後還沒等到退出、輪詢也看不到了，就按已退出處理。進入時條走 `hide(fade:)` 淡出、期間 tick / 喚出 / 巡檢全部暫停；退出時常駐類模式 `beginReveal(fade:)` 淡入。不用 Spotlight：索引被關掉 / 重建中時會返回空。啟動時掃一次，之後每次開啟選單超過 60 秒就背景重掃
 - 「所有應用」按首字母分組：中文名先 `applyingTransform(.toLatin)` + `.stripDiacritics` 轉拼音取首字母（「微信」→ W），非字母開頭歸「#」排最後
 - 「最近使用」= `Preferences.recentApps`（bundle id，最多 8 個，`noteActive` 與 `launch` 時記一筆），已固定到開始選單的不重複列
 
