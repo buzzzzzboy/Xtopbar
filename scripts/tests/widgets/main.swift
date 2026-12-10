@@ -811,5 +811,24 @@ check(XPValues.webSearchContentHeight == 101, "xpWebSearchContentHeight")
 check([XPValues.contentFill, XPValues.contentText, XPValues.folderCellHoverFill.hex].allSatisfy { XPValues.rgba($0) != nil },
       "xpPopupColorsParse")
 
+// XPBarPlacement：條貼在螢幕最底邊還是可用區底邊（螢幕座標，原點左下）
+do {
+    let screen = CGRect(x: 0, y: 0, width: 1710, height: 1112)
+    func bottom(_ reserved: CGFloat, in s: CGRect) -> CGFloat {
+        XPBarPlacement.bottom(screen: s, visible: CGRect(x: s.minX, y: s.minY + reserved, width: s.width,
+                                                         height: s.height - reserved - 38))
+    }
+    check(bottom(0, in: screen) == 0, "barBottomNoReserve")
+    // 雙螢幕時系統在筆電螢幕底部多留一點點：條照樣貼底，不露出桌布
+    check(bottom(1, in: screen) == 0, "barBottomIgnoresOnePointReserve")
+    check(bottom(4, in: screen) == 0, "barBottomIgnoresSmallReserve")
+    // 系統 Dock 常駐（保留一大截）：停在 Dock 上方
+    check(bottom(70, in: screen) == 70, "barBottomStaysAboveDock")
+    // 筆電螢幕在主螢幕下方 / 旁邊（y 不是 0）
+    let below = CGRect(x: 200, y: -1112, width: 1710, height: 1112)
+    check(bottom(1, in: below) == -1112, "barBottomSecondaryScreen")
+    check(bottom(70, in: below) == -1042, "barBottomSecondaryScreenAboveDock")
+}
+
 if failures > 0 { print("\(failures) FAILED"); exit(1) }
 print("ALL PASS")

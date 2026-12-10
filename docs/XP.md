@@ -33,6 +33,7 @@ Windows XP Luna 藍外觀的 Xtopbar。設計見 `docs/superpowers/specs/2026-12
 
 - XP 版是長期獨立版本線，跟著主版加新功能；同一個 repo（buzzzzzboy/Xtopbar）發版。
 - tag `xp-v<主版版本>`（以哪個主版為基礎），例：`xp-v2.19.0`；合進主版 v2.20.0 後發 `xp-v2.20.0`。附件 `Xtopbar-XP-xp-v<版本>.zip`。
+- 主版沒動、只修 XP 版自己的問題：tag 後面加序號 `xp-v<主版版本>-2`、`-3`…，`CFBundleVersion` 加 1，`CFBundleShortVersionString` 不動（不然會跟主版之後的版本號撞在一起）。
 - 發正式版、不標預先發行，但一定加 `--latest=false`：主版自動更新只看 `/releases/latest`，XP 版若成為最新，主版使用者會收到更新提示且因 bundle id 不同而安裝失敗。
 - 發完確認 `curl -s https://api.github.com/repos/buzzzzzboy/Xtopbar/releases/latest` 的 `tag_name` 仍是主版 `vX.Y.Z`。
 - 主版 `scripts/make-release.sh` 寫死打包 `Xtopbar.app`，不能用於 XP 版。XP 版手動：`XTOPBAR_RELEASE=1 ./build.sh`（正式憑證）→ `ditto -c -k --sequesterRsrc --keepParent "Xtopbar XP.app" Xtopbar-XP-xp-v<版本>.zip` → 解壓驗簽 → 打 tag → 推送 → `gh release create … --latest=false`。
@@ -49,7 +50,7 @@ Windows XP Luna 藍外觀的 Xtopbar。設計見 `docs/superpowers/specs/2026-12
   - 拖曳：按鈕區拖動寫 `runningOrder`（要允許固定 App 的 bundle 進 `runningOrder`）；快速啟動區拖動寫 `dockPins`
   - 排版：`layoutMetrics()` 換 XP 的數值，合併策略改用 XP 演算法
 - **`TaskbarLayout`**：新增 XP 的「先等寬縮窄、縮到最小才合併」演算法（純邏輯）；主版演算法不動
-- `DockGeometry.barFrame`：XP 時寬度 = 螢幕可用寬、貼底（inset 0）
+- `DockGeometry.barFrame`：XP 時寬度 = 螢幕可用寬、貼螢幕底邊（`XPBarPlacement`；系統 Dock 常駐時停在 Dock 上方），多一個 `screen` 參數
 - `Preferences`：`dockEdge` 固定 `.bottom`、`iconOnly` 固定 `false`；`init` 開頭呼叫 `seedFromMainEdition`
 - `Info.plist`、`build.sh`：bundle id / 名稱 / 產物名
 - `Updater`：`startAutomaticChecks`、`checkInteractively`、`check(silent:)`、`checkAndInstallAutomatically` 開頭直接 return；`StatusItemController`、`SettingsWindow` 藏掉「檢查更新」

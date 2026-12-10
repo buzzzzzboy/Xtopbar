@@ -133,7 +133,7 @@ final class WebSearchController {
         let visible = screen.visibleFrame
         let size = CGSize(width: min(Self.size.width, visible.width - 24), height: Self.size.height)
         // 浮在工作列停靠位置上方一点点（条在顶部时就在它下方）；条自动隐藏时也照这个位置摆
-        let bar = DockGeometry.barFrame(edge: Preferences.shared.dockEdge, visible: visible,
+        let bar = DockGeometry.barFrame(edge: Preferences.shared.dockEdge, screen: screen.frame, visible: visible,
                                         width: size.width, height: TTLayout.barHeight, inset: TTLayout.s(6))
         let frame = DockGeometry.popupFrame(size: size, anchorX: visible.midX, alignLeft: false,
                                             barFrame: bar, visible: visible, gap: TTLayout.s(10))

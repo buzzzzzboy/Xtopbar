@@ -31,11 +31,12 @@ enum DockGeometry {
     /// 以前是 220：只剩一两个 App 时内容比 220 窄，内容靠左，右边就空出一截。
     static let minBarWidth: CGFloat = 48
 
-    /// XP 版：工作列貼滿可用區底邊、與可用區同寬（edge / width / inset 保留參數但不再影響；
-    /// 系統 Dock 常駐時 visibleFrame 已經讓出去，條自然停在 Dock 上方）
-    static func barFrame(edge: DockEdge, visible: CGRect,
+    /// XP 版：工作列貼螢幕底邊、與可用區同寬（edge / width / inset 保留參數但不再影響；
+    /// 系統 Dock 常駐時停在 Dock 上方，見 `XPBarPlacement`）
+    static func barFrame(edge: DockEdge, screen: CGRect, visible: CGRect,
                          width: CGFloat, height: CGFloat, inset: CGFloat) -> CGRect {
-        CGRect(x: visible.minX, y: visible.minY, width: visible.width, height: height)
+        CGRect(x: visible.minX, y: XPBarPlacement.bottom(screen: screen, visible: visible),
+               width: visible.width, height: height)
     }
 
     /// 唤出区。
@@ -202,7 +203,7 @@ final class TabBarController: TabBarHost {
         let initialScreen = display.flatMap { id in NSScreen.screens.first { $0.displayID == id } }
             ?? TabBarController.defaultScreen
         let frame = initialScreen.map {
-            DockGeometry.barFrame(edge: Preferences.shared.dockEdge, visible: $0.visibleFrame,
+            DockGeometry.barFrame(edge: Preferences.shared.dockEdge, screen: $0.frame, visible: $0.visibleFrame,
                                   width: 600, height: TTLayout.barHeight, inset: 6)
         } ?? NSRect(x: 0, y: 0, width: 600, height: TTLayout.barHeight)
         self.panel = ActiveGlassPanel(contentRect: frame)
@@ -742,7 +743,7 @@ final class TabBarController: TabBarHost {
         diagnoseTabDrag()
         guard let screen = anchorScreen else { return }
         for edge in [DockEdge.bottom] {   // XP 版只停底部
-            let bar = DockGeometry.barFrame(edge: edge, visible: screen.visibleFrame,
+            let bar = DockGeometry.barFrame(edge: edge, screen: screen.frame, visible: screen.visibleFrame,
                                             width: catalog.preferredWidth, height: barHeight,
                                             inset: topInset)
             let zone = DockGeometry.hotZone(edge: edge, screen: screen.frame,
@@ -754,14 +755,14 @@ final class TabBarController: TabBarHost {
                                                anchorX: bar.minX + 12,
                                                alignLeft: true, barFrame: bar,
                                                visible: screen.visibleFrame, gap: 8)
-            TTLog("  [\(edge.rawValue)] XP 條=\(bar)（期望與可用區 \(screen.visibleFrame) 同寬、y=\(screen.visibleFrame.minY)、高 \(barHeight)） 喚出區=\(zone) 開始選單=\(menu) "
+            TTLog("  [\(edge.rawValue)] XP 條=\(bar)（螢幕 \(screen.frame)、可用區 \(screen.visibleFrame)；期望與可用區同寬、貼螢幕底邊或 Dock 上方、高 \(barHeight)） 喚出區=\(zone) 開始選單=\(menu) "
                   + "向上彈=\(DockGeometry.opensUpward(barFrame: bar, visible: screen.visibleFrame))")
         }
         // 不挡窗口：一扇铺满可用区的窗口，两种停靠边下各会被挪成什么样
         let visibleCG = AvoidGeometry.cgRect(screen.visibleFrame)
         for edge in [DockEdge.bottom] {
             let bar = AvoidGeometry.cgRect(DockGeometry.barFrame(
-                edge: edge, visible: screen.visibleFrame, width: catalog.preferredWidth,
+                edge: edge, screen: screen.frame, visible: screen.visibleFrame, width: catalog.preferredWidth,
                 height: barHeight, inset: topInset))
             let moved = AvoidGeometry.adjusted(window: visibleCG, bar: bar, gap: topInset, edge: edge,
                                                screen: AvoidGeometry.cgRect(screen.frame),
@@ -1678,7 +1679,7 @@ final class TabBarController: TabBarHost {
 
     private static func targetFrame(for screen: NSScreen, edge: DockEdge,
                                     width: CGFloat, height: CGFloat, inset: CGFloat) -> NSRect {
-        DockGeometry.barFrame(edge: edge, visible: screen.visibleFrame,
+        DockGeometry.barFrame(edge: edge, screen: screen.frame, visible: screen.visibleFrame,
                               width: width, height: height, inset: inset)
     }
 

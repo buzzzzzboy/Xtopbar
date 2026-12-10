@@ -4,5 +4,5 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p build
 xcrun swiftc -sdk "$(xcrun --sdk macosx --show-sdk-path)" -target arm64-apple-macosx26.0 \
-  -o build/test-widgets Sources/TaskbarWidgets.swift Sources/SystemStats.swift Sources/SalaryMath.swift Sources/PreviewPolicy.swift Sources/PlayerMenuMatch.swift Sources/PinchRecognizer.swift Sources/XPDefaults.swift Sources/XPThemeValues.swift Sources/XPTaskbarFit.swift Sources/XPTime.swift Sources/XPTrayLayout.swift Sources/XPStartMenuLayout.swift Sources/XPMenuLayout.swift scripts/tests/widgets/main.swift
+  -o build/test-widgets Sources/TaskbarWidgets.swift Sources/SystemStats.swift Sources/SalaryMath.swift Sources/PreviewPolicy.swift Sources/PlayerMenuMatch.swift Sources/PinchRecognizer.swift Sources/XPDefaults.swift Sources/XPThemeValues.swift Sources/XPTaskbarFit.swift Sources/XPBarPlacement.swift Sources/XPTime.swift Sources/XPTrayLayout.swift Sources/XPStartMenuLayout.swift Sources/XPMenuLayout.swift scripts/tests/widgets/main.swift
 ./build/test-widgets
