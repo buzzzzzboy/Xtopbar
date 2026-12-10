@@ -130,7 +130,7 @@ final class WebSearchController {
         guard !isVisible,
               let screen = screen ?? NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) })
                 ?? NSScreen.main else { return }
-        let visible = screen.visibleFrame
+        let visible = screen.usableFrame
         let size = CGSize(width: min(Self.size.width, visible.width - 24), height: Self.size.height)
         // 浮在工作列停靠位置上方一点点（条在顶部时就在它下方）；条自动隐藏时也照这个位置摆
         let bar = DockGeometry.barFrame(edge: Preferences.shared.dockEdge, screen: screen.frame, visible: visible,

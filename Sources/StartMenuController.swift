@@ -293,16 +293,16 @@ final class StartMenuController {
 
         let screen = NSScreen.screens.first { $0.frame.intersects(barFrame) }
             ?? NSScreen.main ?? NSScreen.screens[0]
-        let cap = Self.xpCap(visible: screen.visibleFrame, bar: barFrame)
+        let cap = Self.xpCap(visible: screen.usableFrame, bar: barFrame)
         sizing.cap = cap
         let size = StartMenuController.xpSize(catalog: catalog, cap: cap)
         // XP：選單直接貼在開始鈕上（不留縫），左緣跟開始鈕對齊（開始鈕貼齊螢幕左緣）
         var target = DockGeometry.popupFrame(size: size, anchorX: anchorInScreen.minX,
                                              alignLeft: true, barFrame: barFrame,
-                                             visible: screen.visibleFrame, gap: 0)
+                                             visible: screen.usableFrame, gap: 0)
         target.origin.x = max(screen.frame.minX, min(anchorInScreen.minX, screen.frame.maxX - size.width))
 
-        let upward = DockGeometry.opensUpward(barFrame: barFrame, visible: screen.visibleFrame)
+        let upward = DockGeometry.opensUpward(barFrame: barFrame, visible: screen.usableFrame)
         opensUpward = upward
         animationToken &+= 1
         closing = false

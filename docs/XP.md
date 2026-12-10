@@ -50,7 +50,7 @@ Windows XP Luna 藍外觀的 Xtopbar。設計見 `docs/superpowers/specs/2026-12
   - 拖曳：按鈕區拖動寫 `runningOrder`（要允許固定 App 的 bundle 進 `runningOrder`）；快速啟動區拖動寫 `dockPins`
   - 排版：`layoutMetrics()` 換 XP 的數值，合併策略改用 XP 演算法
 - **`TaskbarLayout`**：新增 XP 的「先等寬縮窄、縮到最小才合併」演算法（純邏輯）；主版演算法不動
-- `DockGeometry.barFrame`：XP 時寬度 = 螢幕可用寬、貼螢幕底邊（`XPBarPlacement`；系統 Dock 常駐時停在 Dock 上方），多一個 `screen` 參數
+- `DockGeometry.barFrame`：XP 時寬度 = 螢幕可用寬、貼螢幕底邊（`XPBarPlacement`；系統 Dock 常駐時停在 Dock 上方），多一個 `screen` 參數；`visible` 一律傳 `usableFrame`（`UsableArea`），不要直接用 `visibleFrame`
 - `Preferences`：`dockEdge` 固定 `.bottom`、`iconOnly` 固定 `false`；`init` 開頭呼叫 `seedFromMainEdition`
 - `Info.plist`、`build.sh`：bundle id / 名稱 / 產物名
 - `Updater`：`startAutomaticChecks`、`checkInteractively`、`check(silent:)`、`checkAndInstallAutomatically` 開頭直接 return；`StatusItemController`、`SettingsWindow` 藏掉「檢查更新」
@@ -69,5 +69,4 @@ Windows XP Luna 藍外觀的 Xtopbar。設計見 `docs/superpowers/specs/2026-12
 - 附錄標「≈ 待截圖校正」的數值（工作列、開始鈕含按下的深綠漸層與內陰影、開始選單各尺寸…）還沒拿 XP 實機截圖逐一對過。
 - 通知區小工具的寬度沿用主版的估寬；Tahoma 比主版的系統字窄，小工具裡會多出一點留白。
 - 開始選單打開時沒有 XP 預設的「捲動」效果（規格定為除右鍵 / 層疊選單淡入外不加動畫）。
-- Dock 設成自動隱藏時，App 要求注意讓 Dock 彈出，會被誤判成進入指揮中心、條跟著讓開，看不到閃爍（主版同樣有，等 `main` 修好再合併進來）。
 - 指標在條上時，條後面的 Chromium 視窗仍會跳出自己的網頁提示框，可能蓋住 XP 黃色提示。

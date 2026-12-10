@@ -203,7 +203,7 @@ final class TabBarController: TabBarHost {
         let initialScreen = display.flatMap { id in NSScreen.screens.first { $0.displayID == id } }
             ?? TabBarController.defaultScreen
         let frame = initialScreen.map {
-            DockGeometry.barFrame(edge: Preferences.shared.dockEdge, screen: $0.frame, visible: $0.visibleFrame,
+            DockGeometry.barFrame(edge: Preferences.shared.dockEdge, screen: $0.frame, visible: $0.usableFrame,
                                   width: 600, height: TTLayout.barHeight, inset: 6)
         } ?? NSRect(x: 0, y: 0, width: 600, height: TTLayout.barHeight)
         self.panel = ActiveGlassPanel(contentRect: frame)
@@ -743,7 +743,7 @@ final class TabBarController: TabBarHost {
         diagnoseTabDrag()
         guard let screen = anchorScreen else { return }
         for edge in [DockEdge.bottom] {   // XP 版只停底部
-            let bar = DockGeometry.barFrame(edge: edge, screen: screen.frame, visible: screen.visibleFrame,
+            let bar = DockGeometry.barFrame(edge: edge, screen: screen.frame, visible: screen.usableFrame,
                                             width: catalog.preferredWidth, height: barHeight,
                                             inset: topInset)
             let zone = DockGeometry.hotZone(edge: edge, screen: screen.frame,
@@ -762,7 +762,7 @@ final class TabBarController: TabBarHost {
         let visibleCG = AvoidGeometry.cgRect(screen.visibleFrame)
         for edge in [DockEdge.bottom] {
             let bar = AvoidGeometry.cgRect(DockGeometry.barFrame(
-                edge: edge, screen: screen.frame, visible: screen.visibleFrame, width: catalog.preferredWidth,
+                edge: edge, screen: screen.frame, visible: screen.usableFrame, width: catalog.preferredWidth,
                 height: barHeight, inset: topInset))
             let moved = AvoidGeometry.adjusted(window: visibleCG, bar: bar, gap: topInset, edge: edge,
                                                screen: AvoidGeometry.cgRect(screen.frame),
@@ -1085,7 +1085,7 @@ final class TabBarController: TabBarHost {
             && NSEvent.pressedMouseButtons == 0
         let bar = AvoidGeometry.cgRect(rest)
         let screenCG = AvoidGeometry.cgRect(screen.frame)
-        let visibleCG = AvoidGeometry.cgRect(screen.visibleFrame)
+        let visibleCG = AvoidGeometry.cgRect(screen.usableFrame)
         let edge = prefs.dockEdge
         let gap = topInset
         let pid = front.processIdentifier
@@ -1679,7 +1679,7 @@ final class TabBarController: TabBarHost {
 
     private static func targetFrame(for screen: NSScreen, edge: DockEdge,
                                     width: CGFloat, height: CGFloat, inset: CGFloat) -> NSRect {
-        DockGeometry.barFrame(edge: edge, screen: screen.frame, visible: screen.visibleFrame,
+        DockGeometry.barFrame(edge: edge, screen: screen.frame, visible: screen.usableFrame,
                               width: width, height: height, inset: inset)
     }
 
@@ -1701,7 +1701,7 @@ final class TabBarController: TabBarHost {
         )
         // 「擠滿時才合併」按条最多能多宽判断放不放得下（同 barFrame / leavingTail 的上限）
         // XP 版：條與可用區同寬，不再讓出「背景執行」小方塊的尾巴
-        catalog.maxBarWidth = screen.visibleFrame.width
+        catalog.maxBarWidth = screen.usableFrame.width
 
         if abs(target.width - currentWidth) > 0.5 || abs(target.height - panel.frame.height) > 0.5 {
             currentWidth = target.width
