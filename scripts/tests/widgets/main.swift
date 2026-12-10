@@ -635,5 +635,22 @@ do {
           "missionControlSmallDockWindow")
 }
 
+// usableArea*：Dock 自动隐藏时不扣它的位子（系统会把调度中心里露出来的 Dock 算进 visibleFrame）
+do {
+    let screen = CGRect(x: 0, y: 0, width: 1710, height: 1112)
+    let normal = CGRect(x: 0, y: 0, width: 1710, height: 1074)
+    let stale = CGRect(x: 0, y: 50, width: 1710, height: 1024)
+    check(UsableArea.rect(screen: screen, visible: stale, dockAutohides: true) == normal, "usableAreaIgnoresHiddenDock")
+    check(UsableArea.rect(screen: screen, visible: normal, dockAutohides: true) == normal, "usableAreaUnchangedWhenDockHidden")
+    check(UsableArea.rect(screen: screen, visible: stale, dockAutohides: false) == stale, "usableAreaKeepsShownDock")
+    // Dock 停在左边：左右都还给条
+    check(UsableArea.rect(screen: screen, visible: CGRect(x: 60, y: 0, width: 1650, height: 1074), dockAutohides: true) == normal,
+          "usableAreaIgnoresHiddenSideDock")
+    // 副屏原点不在 (0,0)
+    let second = CGRect(x: -2560, y: 300, width: 2560, height: 1440)
+    check(UsableArea.rect(screen: second, visible: CGRect(x: -2560, y: 350, width: 2560, height: 1365), dockAutohides: true)
+          == CGRect(x: -2560, y: 300, width: 2560, height: 1415), "usableAreaOnSecondScreen")
+}
+
 if failures > 0 { print("\(failures) FAILED"); exit(1) }
 print("ALL PASS")

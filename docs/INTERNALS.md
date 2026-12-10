@@ -30,6 +30,7 @@ Sources/
   PreviewController.swift    視窗預覽浮層（模型 + 檢視 + 面板 + 點選切視窗）
   PreviewPolicy.swift        視窗預覽模式：懸停彈不彈的判斷 + 舊開關搬遷（純邏輯，可離線測）
   MissionControlDetection.swift 指揮中心開沒開的判斷（純邏輯，可離線測）
+  UsableArea.swift           條能用的區域：Dock 自動隱藏時不扣它的位子（純邏輯，可離線測）
   PlayerMenuMatch.swift      在播放器選單列裡認出播放 / 下一首 / 上一首（靠快捷鍵，純邏輯，可離線測）
   PlayerControl.swift        用 AX 按指定播放器的播放選單；沒授權 / 認不出才退回媒體鍵
   WindowSwitcher.swift       ⌥Tab 視窗切換器（取窗口 + 格狀排版 + 檢視 + 會話控制）
@@ -342,9 +343,11 @@ Google Chrome          2              7
 
 | 函式 | 頂部 | 底部 |
 |---|---|---|
-| `barFrame` | `visible.maxY - inset - height`（選單列正下方） | `visible.minY + inset`（系統 Dock 常駐時 visibleFrame 已經讓出它的位置，不會疊） |
+| `barFrame` | `visible.maxY - inset - height`（選單列正下方） | `visible.minY + inset`（系統 Dock 常駐時可用區已經讓出它的位置，不會疊） |
 | `hotZone` | 選單列中央、寬度可調（預設 120pt，免得誤觸狀態圖示），上邊界越出螢幕 2pt | 底邊一條 6pt 高的窄帶，向下越出 2pt（同樣是半開區間的坑），寬度 = max(條寬, 設定值) —— 底邊沒有狀態圖示可誤觸 |
 | `slideSign` | +1（從上方落下） | −1（從下方升起） |
+
+`visible` 用 `NSScreen.usableFrame`（`UsableArea`），**不要直接拿 `visibleFrame`**：指揮中心 / App Exposé 開著、Dock 露出來時如果有 App 啟動，系統會把 Dock 的高度（實測 50pt）從 `visibleFrame` 扣掉，Dock 收回去後不會馬上改回來，要等 Dock 下次變動（測試 App 結束、Dock 縮回時 4~6 秒，遇過好幾分鐘）。這段時間新開的程序讀到的也是錯值，重讀沒用，條會懸在高處壓住視窗。自動隱藏的 Dock 本來就不佔位子，所以 `com.apple.dock autohide` 開著時只扣選單列那一邊。
 
 預覽和開始選單往哪邊彈，**看條的實際位置而不是設定**（`opensUpward`：條在螢幕下半部就向上）。彈出面板統一走 `popupFrame` 擺位 + 夾進可用區。預覽面板順手改成按"主面板所在螢幕"夾邊界，不再用會跟著鍵盤焦點漂的 `NSScreen.main`。
 
