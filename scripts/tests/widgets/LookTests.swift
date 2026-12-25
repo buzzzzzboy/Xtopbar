@@ -32,6 +32,9 @@ private func show(_ pieces: [LookPiece]) -> String {
 private let plain = Look.make(.plain), large = Look.make(.largeIcons), slim = Look.make(.compact)
 
 private func lookModelTests() {
+    func dark(_ r: Double, _ g: Double, _ b: Double) -> Bool { LookColor(r: r, g: g, b: b, a: 1).needsDarkText }
+    check(dark(1, 1, 1) && dark(1, 0.85, 0.2) && !dark(0, 0.48, 1) && !dark(0.9, 0.2, 0.2) && !dark(0, 0, 0), "badgeTextStaysReadable")
+
     check(plain.height == 42 && plain.apps.iconSize == 18 && plain.apps.windowNameCap == 160 && plain.gap == 10, "plainDefaults")
     check(plain.items.map(\.kind) == [.start, .search, .apps] && plain.name == "平常" && plain.template == .plain, "plainItems")
     check(large.height == 58 && large.apps.iconSize == 36 && !large.apps.showNames && large.apps.showRunningDot

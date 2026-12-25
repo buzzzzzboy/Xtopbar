@@ -45,8 +45,11 @@ struct BarViewportWidthKey: PreferenceKey {
 /// 深色模式下字和 Logo 变成灰黑色。在 TabBarView 根上设成前景样式，
 /// 里面的 `.primary` / `.secondary` 都由它派生
 struct BarInk: ShapeStyle {
+    /// 长相里自选的颜色；nil = 跟深浅色走
+    var custom: Color?
+
     func resolve(in environment: EnvironmentValues) -> Color {
-        environment.colorScheme == .dark ? .white : .black
+        custom ?? (environment.colorScheme == .dark ? .white : .black)
     }
 }
 
@@ -66,14 +69,14 @@ struct GlassPill: View {
 
     let kind: Kind
 
+    @Environment(\.lookMetrics) private var m
+
     var body: some View {
         Group {
-            if kind == .hover {
-                hover
+            if m.look.cornerFraction >= 1 {
+                pill(Capsule(style: .continuous))
             } else {
-                // 平时 regular（同系统控件的玻璃），按住换成更通透的 clear，像一块放大镜
-                Color.clear
-                    .glassEffect(kind == .lens ? .clear : .regular, in: Capsule(style: .continuous))
+                pill(FractionalRect(fraction: m.look.cornerFraction))
             }
         }
         .shadow(color: .black.opacity(shadow), radius: kind == .lens ? 7 : 5, y: kind == .lens ? 2.5 : 1.5)
@@ -81,12 +84,22 @@ struct GlassPill: View {
         .scaleEffect(x: kind == .lens ? 1.08 : 1, y: kind == .lens ? 1.18 : 1)
     }
 
+    @ViewBuilder
+    private func pill(_ shape: some InsettableShape) -> some View {
+        if kind == .hover {
+            hover(shape)
+        } else {
+            // 平时 regular（同系统控件的玻璃），按住换成更通透的 clear，像一块放大镜
+            Color.clear.glassEffect(kind == .lens ? .clear : .regular, in: shape)
+        }
+    }
+
     /// 悬停：淡淡一层 + 上缘一道细反光，往下淡掉
-    private var hover: some View {
-        Capsule(style: .continuous)
+    private func hover(_ shape: some InsettableShape) -> some View {
+        shape
             .fill(.primary.opacity(0.06))
             .overlay(
-                Capsule(style: .continuous)
+                shape
                     .strokeBorder(
                         LinearGradient(colors: [Color.white.opacity(0.35), Color.white.opacity(0)],
                                        startPoint: .top, endPoint: .bottom),
@@ -104,7 +117,30 @@ struct GlassPill: View {
     }
 }
 
+/// 圆角不到 100% 时的药丸：短边一半 × 比例，和外面那块玻璃同一个比例
+struct FractionalRect: InsettableShape {
+    let fraction: CGFloat
+    private var inset: CGFloat = 0
+
+    init(fraction: CGFloat) { self.fraction = fraction }
+
+    func path(in rect: CGRect) -> Path {
+        let r = rect.insetBy(dx: inset, dy: inset)
+        return RoundedRectangle(cornerRadius: min(r.width, r.height) / 2 * fraction, style: .continuous).path(in: r)
+    }
+
+    func inset(by amount: CGFloat) -> FractionalRect {
+        var copy = self
+        copy.inset += amount
+        return copy
+    }
+}
+
 extension LookMetrics {
+    /// 工作列的一块玻璃（材质、圆角、颜色照长相）
+    var backdrop: GlassBackdrop {
+        GlassBackdrop(style: look.glassStyle, cornerRadius: cornerRadius, tint: look.barTint?.nsColor)
+    }
     /// 一块玻璃的外形
     var shape: RoundedRectangle { RoundedRectangle(cornerRadius: cornerRadius, style: .continuous) }
     /// 开始 / 搜索那两颗：圆角 100% 时是正圆
@@ -127,26 +163,30 @@ struct StartButton: View {
     private static let logo: NSImage? = Bundle.main.image(forResource: "Logo")
 
     var body: some View {
-        let size = m.look.startIconSize
+        let size = m.s(min(m.look.startIconSize, m.roundIconLimit))
+        let symbol = m.look.startSymbol.flatMap { StartSymbols.all.contains($0) ? $0 : nil }
         Group {
-            if let logo = Self.logo {
+            if symbol == nil, let logo = Self.logo {
                 Image(nsImage: logo)
                     .renderingMode(.template)
                     .resizable()
                     .interpolation(.high)
                     .aspectRatio(contentMode: .fit)
-                    .frame(width: m.s(size), height: m.s(size))
+                    .frame(width: size, height: size)
                     .foregroundStyle(.primary)
             } else {
-                Image(systemName: "square.grid.2x2.fill")
-                    .font(.system(size: m.font(size), weight: .semibold))
+                Image(systemName: symbol ?? StartSymbols.all[0])
+                    .resizable()
+                    .fontWeight(.semibold)
+                    .aspectRatio(contentMode: .fit)
+                    .frame(width: size, height: size)
                     .foregroundStyle(.primary)
             }
         }
             .frame(width: m.barHeight, height: m.barHeight)
             // 悬停 / 打开的底铺满整颗圆，外面垫一颗和条同材质的圆形玻璃
             .background { highlight }
-            .background { if ownGlass { GlassBackdrop(style: m.look.glassStyle, cornerRadius: m.cornerRadius) } }
+            .background { if ownGlass { m.backdrop } }
             .clipShape(m.roundShape)
             .contentShape(m.roundShape)
             .onHover { hovering = $0 }
@@ -261,7 +301,7 @@ struct AppTab: View {
         .animation(animated ? .easeOut(duration: 0.11) : nil, value: hot)
         .animation(animated ? .spring(response: 0.26, dampingFraction: 0.74) : nil, value: isActive)
         // 最小化的视窗按钮整格淡一点（同 Windows：一眼看出哪扇收起来了）
-        .opacity(entry.window?.minimized == true ? 0.55 : 1)
+        .opacity(options.dimMinimized && entry.window?.minimized == true ? 0.55 : 1)
         // 右键菜单开着时整个拿掉（给空字符串没用，提示照样弹出来盖在菜单上）
         .modifier(OptionalHelp(text: suppressHelp ? nil : helpText + (needsAttention ? "（需要注意）" : "")))
         .accessibilityValue(needsAttention ? Text("需要注意") : Text(""))
@@ -304,19 +344,22 @@ struct AppTab: View {
                         .opacity(needsAttention ? 1 : 0)
                         .offset(y: m.s(-2))
                 }
-            runningDot(visible: entry.isRunning)
+            if options.showRunningDot { runningDot }
         }
         .padding(.horizontal, m.s(6))
-        .padding(.top, m.s(5))
-        .padding(.bottom, m.s(2))
+        .padding(.top, m.s(options.showRunningDot ? 5 : 6))
+        .padding(.bottom, m.s(options.showRunningDot ? 2 : 6))
     }
 
-    /// 标签风格：图标 + 名称。没在运行的固定项只放图标；不画运行小圆点
-    /// （标签模式靠有没有名字就能分辨，小圆点反而像多余的装饰）。
+    /// 标签风格：图标 + 名称。没在运行的固定项只放图标。运行小圆点默认不画
+    /// （有没有名字就能分辨）；打开时画在图标下缘的留白里，不占位置
     private var labelCell: some View {
         HStack(spacing: m.s(6)) {
             icon
-            if let profile = entry.profile, entry.window != nil, showsName {
+                .overlay(alignment: .bottom) {
+                    if options.showRunningDot { runningDot.offset(y: m.s(5)) }
+                }
+            if let profile = entry.profile, entry.window != nil, showsName, options.showProfileTag {
                 profileTag(profile)
             }
             if showsName {
@@ -349,7 +392,7 @@ struct AppTab: View {
 
     private func attentionDot(size: CGFloat) -> some View {
         Circle()
-            .fill(Color(nsColor: .systemBlue))
+            .fill(m.look.accentColor?.color ?? Color(nsColor: .systemBlue))
             .frame(width: m.s(size), height: m.s(size))
             .allowsHitTesting(false)
             .accessibilityHidden(true)
@@ -376,16 +419,17 @@ struct AppTab: View {
     /// 挂在图标的 overlay 上并往外挪半个圆，不占布局，标签宽度和上报的命中区域都不变
     @ViewBuilder
     private var windowBadge: some View {
-        if entry.windowCount >= 2 {
+        if options.showBadge, entry.windowCount >= 2 {
+            let accent = m.look.accentColor
             let d = m.s(m.badgeSize)
             Text(entry.windowCount > 9 ? "9+" : "\(entry.windowCount)")
                 .font(.system(size: m.font(m.badgeSize * 0.62), weight: .bold).monospacedDigit())
-                .foregroundStyle(Color.white)
+                .foregroundStyle(accent?.needsDarkText == true ? Color.black : Color.white)
                 .lineLimit(1)
                 .fixedSize()
                 .padding(.horizontal, entry.windowCount > 9 ? d * 0.18 : 0)
                 .frame(minWidth: d, minHeight: d)
-                .background(Capsule().fill(Color.accentColor))
+                .background(Capsule().fill(accent?.color ?? Color.accentColor))
                 // 白边把圆圈和图标分开，深浅壁纸上都看得清
                 .overlay(Capsule().strokeBorder(Color.white.opacity(0.9), lineWidth: 1))
                 .offset(x: d * 0.4, y: -d * 0.35)
@@ -396,9 +440,10 @@ struct AppTab: View {
     /// 固定了但没在运行的 App 只放图标（同 Windows 11 任务栏），名字留在悬停提示里
     private var showsName: Bool { entry.isRunning || !entry.isPinned }
 
-    private func runningDot(visible: Bool) -> some View {
+    /// 没在运行时留着位置、画成透明，图标才会对齐
+    private var runningDot: some View {
         Circle()
-            .fill(.primary.opacity(visible ? 0.75 : 0))
+            .fill(.primary.opacity(entry.isRunning ? 0.75 : 0))
             .frame(width: m.s(4), height: m.s(4))
     }
 
@@ -449,7 +494,7 @@ struct TabBarView: View {
         }
         .frame(width: catalog.barWidth, height: m.barHeight)
         .environment(\.lookMetrics, m)
-        .foregroundStyle(BarInk())
+        .foregroundStyle(BarInk(custom: m.look.inkColor?.color))
         .onHover { inside in
             if catalog.pointerOverBar != inside { catalog.pointerOverBar = inside }
             onHoverChange(inside)
@@ -479,7 +524,7 @@ struct TabBarView: View {
                     }
                 }
             }
-            .background(GlassBackdrop(style: m.look.glassStyle, cornerRadius: m.cornerRadius))
+            .background(m.backdrop)
             .clipShape(m.shape)
             .contentShape(m.shape)
         }
@@ -556,13 +601,13 @@ struct TabBarView: View {
     private func searchButton(ownGlass: Bool) -> some View {
         Button { catalog.host?.toggleWebSearch() } label: {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: m.font(m.look.searchIconSize), weight: .semibold))
+                .font(.system(size: m.font(min(m.look.searchIconSize, m.roundIconLimit)), weight: .semibold))
                 .foregroundStyle(.primary)
                 .frame(width: m.barHeight, height: m.barHeight)
                 .background {
                     if hoveringWebSearch && catalog.pointerOverBar { GlassPill(kind: .hover) }
                 }
-                .background { if ownGlass { GlassBackdrop(style: m.look.glassStyle, cornerRadius: m.cornerRadius) } }
+                .background { if ownGlass { m.backdrop } }
                 .clipShape(m.roundShape)
                 .contentShape(m.roundShape)
         }

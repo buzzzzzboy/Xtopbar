@@ -47,6 +47,16 @@ final class LiveLook: ObservableObject {
     }
 }
 
+extension LookColor {
+    var nsColor: NSColor { NSColor(srgbRed: r, green: g, blue: b, alpha: a) }
+    var color: Color { Color(nsColor: nsColor) }
+}
+
+/// 开始钮除了 Logo 以外可以选的图案（SF Symbols）
+enum StartSymbols {
+    static let all = ["square.grid.2x2.fill", "circle.grid.3x3.fill", "apple.logo", "star.fill", "house.fill", "command"]
+}
+
 extension LookMetrics {
     /// 现在该画的长相的尺寸
     @MainActor static var current: LookMetrics { LookMetrics(Preferences.shared.look) }

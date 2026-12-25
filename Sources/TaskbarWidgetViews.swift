@@ -105,7 +105,7 @@ struct TaskbarWidgetItem: View {
         TaskbarWidgetContent(kind: kind, catalog: catalog, prefs: prefs)
             .frame(width: m.s(TaskbarWidgets.width(kind, m)), height: m.barHeight)
             .background {
-                if ownGlass { GlassBackdrop(style: m.look.glassStyle, cornerRadius: m.cornerRadius) }
+                if ownGlass { m.backdrop }
             }
             .clipShape(m.shape)
             .contentShape(m.shape)

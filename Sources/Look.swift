@@ -166,6 +166,9 @@ struct LookColor: Codable, Equatable {
     func normalized() -> LookColor {
         LookColor(r: r.clamped(0...1), g: g.clamped(0...1), b: b.clamped(0...1), a: a.clamped(0...1))
     }
+
+    /// 垫在字底下时，字该用黑的还是白的
+    var needsDarkText: Bool { 0.299 * r + 0.587 * g + 0.114 * b > 0.65 }
 }
 
 struct AppButtonOptions: Codable, Equatable {
