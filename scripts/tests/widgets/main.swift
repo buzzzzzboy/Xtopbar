@@ -652,5 +652,7 @@ do {
           == CGRect(x: -2560, y: 300, width: 2560, height: 1415), "usableAreaOnSecondScreen")
 }
 
+runLookTests()
+
 if failures > 0 { print("\(failures) FAILED"); exit(1) }
 print("ALL PASS")

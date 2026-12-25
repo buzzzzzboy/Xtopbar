@@ -1,40 +1,6 @@
 import AppKit
 import Combine
 
-/// 悬浮条 / 预览面板的背景材质。
-enum GlassStyle: String, CaseIterable, Identifiable {
-    case liquid
-    case frosted
-    case solid
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .liquid:  return "液態玻璃"
-        case .frosted: return "毛玻璃"
-        case .solid:   return "純色"
-        }
-    }
-
-    var subtitle: String {
-        switch self {
-        case .liquid:  return "macOS 26/27 原生材質，隨系統外觀與「降低透明度」自動調節"
-        case .frosted: return "經典 HUD 毛玻璃"
-        case .solid:   return "不透明底色，最省 GPU"
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .liquid:  return "drop.circle"
-        case .frosted: return "square.on.square.dashed"
-        case .solid:   return "square.fill"
-        }
-    }
-}
-
-
 /// 顶部热区（鼠标顶到屏幕顶部唤出的那块区域）落在哪块屏。
 ///
 /// 做成三选一而不是写死：多屏下"主显示器"本身就有两种意思 ——
@@ -64,61 +30,6 @@ enum HotZoneScreen: String, CaseIterable, Identifiable {
             return "只有筆電內建螢幕（有劉海那塊）頂部能喚出，內建螢幕以外都不響應。"
         case .followMouse:
             return "滑鼠在哪塊螢幕，就頂哪塊螢幕的頂部喚出。"
-        }
-    }
-}
-
-/// 悬浮条停靠在屏幕哪条边。
-///
-/// 底部 = macOS Dock 的替代品（鼠标顶到屏幕底边唤出，或常驻）；
-/// 顶部 = 早先的顶部切换条（鼠标顶到菜单栏中央唤出）。
-/// 工作列按钮怎么合并（同 Windows「合併工作列按鈕」）
-enum TaskbarGrouping: String, CaseIterable, Identifiable {
-    /// 默认：每扇窗口一格，条放不下了才把同一个 App 的合成一格
-    case whenFull
-    /// 每扇窗口一格，放不下就缩窄按钮，再不够就横向滚动
-    case never
-    /// 一个 App 一格 + 窗口数圆圈（原来的行为）
-    case always
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .whenFull: return "擠滿時才合併"
-        case .never:    return "永不合併"
-        case .always:   return "依 App 合併"
-        }
-    }
-
-    var subtitle: String {
-        switch self {
-        case .whenFull: return "每扇視窗各一個按鈕（同 Windows Vista），放不下時才把同一個 App 的視窗合併成一格。"
-        case .never:    return "每扇視窗各一個按鈕，放不下就縮窄按鈕，再不夠就左右捲動。"
-        case .always:   return "一個 App 一格，圖示角落的數字是視窗數。"
-        }
-    }
-}
-
-enum DockEdge: String, CaseIterable, Identifiable {
-    case top      // 原版顶部切换条
-    case bottom   // 默认：Dock 风格
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .bottom: return "底部（Dock）"
-        case .top:    return "頂部"
-        }
-    }
-
-    var subtitle: String {
-        switch self {
-        case .bottom:
-            return "停在螢幕底部，可以當 Dock 用；視窗預覽和開始選單向上彈出。不會擋住系統 Dock：Dock 常駐時條停在它上方；建議開啟下面的「隱藏系統 Dock」，條就貼著螢幕底部，滑鼠頂到底邊喚出 Dock 時，Dock 會蓋在條上面，照常可以用。"
-        case .top:
-            return "停在選單列下方，滑鼠頂到螢幕頂部中央喚出。視窗預覽和開始選單向下彈出。"
         }
     }
 }
