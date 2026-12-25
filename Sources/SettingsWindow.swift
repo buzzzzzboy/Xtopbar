@@ -91,7 +91,7 @@ final class SettingsWindowController: ObservableObject {
 
 /// 设置页分类（侧栏）。同系统设定：左边选类别，右边是这一类的分组表单
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case general, look, dock, apps, windows, about
+    case general, look, content, dock, apps, windows, about
 
     var id: String { rawValue }
 
@@ -99,6 +99,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         switch self {
         case .general:    return "一般"
         case .look:       return "長相"
+        case .content:    return "內容"
         case .dock:       return "Dock 與開始選單"
         case .apps:       return "Apps"
         case .windows:    return "視窗"
@@ -110,6 +111,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         switch self {
         case .general:    return "gearshape"
         case .look:       return "paintbrush"
+        case .content:    return "pin"
         case .dock:       return "dock.rectangle"
         case .apps:       return "app.dashed"
         case .windows:    return "macwindow.on.rectangle"
@@ -140,11 +142,13 @@ struct SettingsView: View {
             Group {
                 if page == .look {
                     LookSettingsPage(prefs: prefs, selection: $lookSelection)
+                } else if page == .content {
+                    ContentSettingsPage(prefs: prefs)
                 } else {
                     Form {
                         switch page {
                         case .general: generalPage
-                        case .look:    EmptyView()
+                        case .look, .content: EmptyView()
                         case .dock:    dockPage
                         case .apps:    appsPage
                         case .windows: windowsPage
@@ -240,7 +244,7 @@ struct SettingsView: View {
         }
     }
 
-    /// Dock 与开始菜单：点击行为、显示与隐藏、开始菜单、固定 / 隐藏的 App
+    /// Dock 与开始菜单：点击行为、显示与隐藏、开始菜单、合并例外
     @ViewBuilder
     private var dockPage: some View {
         Section("行為") {
@@ -343,16 +347,8 @@ struct SettingsView: View {
 
         PinchGestureSection(prefs: prefs)
 
-        Section("固定與隱藏的 App") {
-            PinnedAppsRow(title: "固定到工作列", pins: $prefs.dockPins, reorderable: true)
-            PinnedAppsRow(title: "固定到開始選單", pins: $prefs.startPins, reorderable: true)
-
-            Text("在條上或開始選單裡右鍵任意 App →「固定到工作列 / 開始選單」。固定到工作列的 App 沒在執行也會留在條上，點一下即開啟。")
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-
-            HiddenAppsRow(prefs: prefs)
-            GroupingOverridesRow(prefs: prefs)
+        if !prefs.groupingOverrides.isEmpty {
+            Section { GroupingOverridesRow(prefs: prefs) }
         }
     }
 
@@ -517,7 +513,7 @@ struct SettingsView: View {
 
 /// 已隐藏的 App 列表：右键标签「隐藏此 App」的释放入口。
 /// 删除一项 → Preferences.hiddenApps 变化 → 控制器订阅里立刻重采，标签即时回来。
-private struct HiddenAppsRow: View {
+struct HiddenAppsRow: View {
     @ObservedObject var prefs: Preferences
 
     var body: some View {
@@ -822,7 +818,7 @@ private struct SearchHiddenAppsList: View {
 
 /// 固定的 App 列表（任务栏 / 开始菜单各一份）：移除、上下调整顺序。
 /// 改的是 Preferences 里的数组 → 控制器订阅里立刻重采，条上即时反映。
-private struct PinnedAppsRow: View {
+struct PinnedAppsRow: View {
     let title: String
     @Binding var pins: [PinnedApp]
     var reorderable: Bool = false

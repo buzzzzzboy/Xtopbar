@@ -490,6 +490,7 @@ final class Preferences: ObservableObject {
         var next = contentLibrary
         body(&next)
         guard next != contentLibrary else { return }
+        if next.currentID != contentLibrary.currentID { willSwitchContent.send() }
         isSwitchingContent = true
         let set = next.current
         if dockPins != set.dockPins { dockPins = set.dockPins }
@@ -500,6 +501,9 @@ final class Preferences: ObservableObject {
         isSwitchingContent = false
         contentLibrary = next
     }
+
+    /// 要换成另一套内容了，栏位还没动：开着的浮窗先收起来（可能正开着新内容里没有的资料夹）
+    let willSwitchContent = PassthroughSubject<Void, Never>()
 
     private var isSwitchingContent = false
 

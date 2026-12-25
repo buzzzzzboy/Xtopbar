@@ -756,6 +756,26 @@ struct TabBarView: View {
 
         Divider()
 
+        Menu("長相") {
+            Picker("長相", selection: Binding(get: { prefs.lookLibrary.currentID },
+                                             set: { id in prefs.editLooks { $0.select(id) } })) {
+                ForEach(prefs.lookLibrary.looks) { Text($0.name).tag($0.id) }
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+            Divider()
+            Button("編輯…") { SettingsWindowController.shared.show(page: .look) }
+        }
+        Menu("內容") {
+            Picker("內容", selection: Binding(get: { prefs.contentLibrary.currentID },
+                                             set: { prefs.selectContent($0) })) {
+                ForEach(prefs.contentLibrary.sets) { Text($0.name).tag($0.id) }
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+            Divider()
+            Button("編輯…") { SettingsWindowController.shared.show(page: .content) }
+        }
         Picker("Dock 位置", selection: $prefs.dockEdge) {
             ForEach(DockEdge.allCases) { edge in
                 Text(edge.title).tag(edge)

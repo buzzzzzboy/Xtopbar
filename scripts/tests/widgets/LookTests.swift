@@ -321,6 +321,15 @@ private func contentTests() {
     check(back.current.dockPins.isEmpty && back.current.name == "平常" && back.currentID == now.id
           && back.sets[1].dockPins == [mail], "workingCopyWins")
 
+    // 删除前要写明里面有什么：两边都固定的同一个 App 只算一次
+    let packed = ContentSet(name: "下班", dockPins: [mail, PinnedApp(bundleID: "b", path: "/b", name: "B")],
+                            startPins: [mail, PinnedApp(bundleID: "c", path: "/c", name: "C")],
+                            startFolders: [StartFolder(name: "遊戲")])
+    check(packed.deleteWarning == "裡面有 3 個固定項、1 個資料夾，無法復原。", "deleteWarningCounts")
+    check(ContentSet(name: "空", startFolders: [StartFolder(name: "x"), StartFolder(name: "y")]).deleteWarning
+          == "裡面有 2 個資料夾，無法復原。", "deleteWarningFoldersOnly")
+    check(ContentSet(name: "空").deleteWarning == "裡面是空的，無法復原。", "deleteWarningEmpty")
+
     let json = #"{"name":"壞一半","dockPins":[{"bundleID":"a","path":"/a","name":"A"},{"bundleID":"b"}],"startOrder":3}"#
     let read = try? JSONDecoder().decode(ContentSet.self, from: Data(json.utf8))
     check(read?.name == "壞一半" && read?.dockPins.map(\.bundleID) == ["a"] && read?.startOrder == [], "contentDecodeKeepsGoodFields")

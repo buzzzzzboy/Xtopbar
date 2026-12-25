@@ -57,6 +57,13 @@ struct ContentSet: Codable, Equatable, Identifiable {
         hiddenApps = c.value(.hiddenApps, [:])
     }
 
+    /// 删除前给使用者看的：里面有什么。工作列和开始菜单都固定的同一个 App 只算一次
+    var deleteWarning: String {
+        let pins = Set((dockPins + startPins).map(\.bundleID)).count
+        let parts = [pins > 0 ? "\(pins) 個固定項" : nil, startFolders.isEmpty ? nil : "\(startFolders.count) 個資料夾"].compactMap { $0 }
+        return parts.isEmpty ? "裡面是空的，無法復原。" : "裡面有 " + parts.joined(separator: "、") + "，無法復原。"
+    }
+
     /// 只换掉五个内容栏位，名称和 id 不动
     func taking(_ other: ContentSet) -> ContentSet {
         var copy = other

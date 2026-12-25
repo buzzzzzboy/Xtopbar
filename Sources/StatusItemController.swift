@@ -75,6 +75,12 @@ final class StatusItemController: NSObject, NSMenuDelegate {
 
         menu.addItem(.separator())
 
+        // 换长相、换内容
+        menu.addItem(savedSets("長相", prefs.lookLibrary.looks.map { ($0.id, $0.name) }, current: prefs.lookLibrary.currentID,
+                               select: #selector(selectLook(_:)), edit: #selector(editLook)))
+        menu.addItem(savedSets("內容", prefs.contentLibrary.sets.map { ($0.id, $0.name) }, current: prefs.contentLibrary.currentID,
+                               select: #selector(selectContent(_:)), edit: #selector(editContent)))
+
         // 自动隐藏
         let delayMenu = NSMenu()
         for option in Preferences.delayOptions {
@@ -127,6 +133,24 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         add(to: menu, title: "結束 Xtopbar", action: #selector(quit), key: "q")
     }
 
+    /// 子菜单：每一套一项，现在用的打勾，最后是「編輯…」
+    private func savedSets(_ title: String, _ sets: [(id: UUID, name: String)], current: UUID,
+                           select: Selector, edit: Selector) -> NSMenuItem {
+        let submenu = NSMenu()
+        for set in sets {
+            let item = NSMenuItem(title: set.name, action: select, keyEquivalent: "")
+            item.target = self
+            item.representedObject = set.id
+            item.state = set.id == current ? .on : .off
+            submenu.addItem(item)
+        }
+        submenu.addItem(.separator())
+        add(to: submenu, title: "編輯…", action: edit)
+        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        item.submenu = submenu
+        return item
+    }
+
     private func add(to menu: NSMenu,
                      title: String,
                      action: Selector,
@@ -164,6 +188,19 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     @objc private func openSettings() {
         SettingsWindowController.shared.show()
     }
+
+    @objc private func selectLook(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? UUID else { return }
+        prefs.editLooks { $0.select(id) }
+    }
+
+    @objc private func selectContent(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? UUID else { return }
+        prefs.selectContent(id)
+    }
+
+    @objc private func editLook() { SettingsWindowController.shared.show(page: .look) }
+    @objc private func editContent() { SettingsWindowController.shared.show(page: .content) }
 
     @objc private func checkUpdate() {
         Updater.shared.checkInteractively()

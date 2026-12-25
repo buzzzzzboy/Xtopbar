@@ -483,6 +483,17 @@ final class TabBarController: TabBarHost {
             }
             .store(in: &cancellables)
 
+        // 换内容之前先收起所有浮窗。不排到下一轮：栏位一换，浮窗里就是一半新一半旧
+        prefs.willSwitchContent
+            .sink { [weak self] in
+                guard let self else { return }
+                self.hidePreview()
+                self.startMenu.close(animated: false)
+                self.folder.close(animated: false)
+                self.folderWidget.close(animated: false)
+            }
+            .store(in: &cancellables)
+
         // 拖滑杆 / 拖把手：条跟着重排（不收浮窗 —— 按下把手时已经收了）。
         // 用 DispatchQueue.main：拖滑杆时主循环在事件追踪模式，RunLoop.main 那种排程要等放开才送到
         LiveLook.shared.$value

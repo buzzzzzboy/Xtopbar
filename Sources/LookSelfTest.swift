@@ -111,6 +111,18 @@ enum LookSelfTest {
         preview.preview?.items = LookEditing.move(.clock, to: 0, in: prefs.look.items)
         check(preview.pieces().first?.kinds == [.clock] && bar.pieces().first?.kinds == [.start], "previewDragStaysLocal")
 
+        // 换内容前先通知（浮窗可能正开着一个新内容里没有的资料夹）：那一刻栏位还是旧的；改名不算换
+        prefs.startFolders = [elsewhere]
+        var foldersAtSwitch: [[UUID]] = []
+        let watch = prefs.willSwitchContent.sink { foldersAtSwitch.append(prefs.startFolders.map(\.id)) }
+        prefs.editContents { $0.rename($0.currentID, "改名") }
+        check(foldersAtSwitch.isEmpty, "renameIsNotSwitch")
+        prefs.editContents { $0.addEmpty() }
+        check(foldersAtSwitch == [[elsewhere.id]] && prefs.startFolders.isEmpty, "announcesBeforeSwitch")
+        prefs.editContents { $0.remove($0.currentID) }
+        check(foldersAtSwitch.count == 2, "removingCurrentIsSwitch")
+        watch.cancel()
+
         // 纯色材质：执行中换深浅色，底色跟着换，不然会变成黑字配黑底
         let backdrop = BackdropView()
         backdrop.apply(style: .solid, radius: 8)
