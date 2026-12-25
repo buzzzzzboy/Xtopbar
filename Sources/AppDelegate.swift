@@ -86,12 +86,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             .store(in: &cancellables)
 
+        // Google 搜尋的全局快捷键（预设 ⌥⇧Space）：同样是开始菜单的搜索页，没有另外的搜索窗
         Preferences.shared.$webSearchHotKey
             .removeDuplicates()
             .receive(on: RunLoop.main)
             .sink { key in
                 if let key {
-                    GlobalHotKeys.shared.register(id: 3, key) { fleet.toggleWebSearch() }
+                    GlobalHotKeys.shared.register(id: 3, key) { fleet.toggleStartMenu(search: true) }
                 } else {
                     GlobalHotKeys.shared.unregister(id: 3)
                 }

@@ -1,26 +1,5 @@
 import AppKit
 
-/// 捏合打開什麼（設定可選，張開手指收起同一個）。rawValue 存進偏好，改名要寫搬遷
-enum PinchAction: String, CaseIterable, Identifiable {
-    case startMenu
-    case startSearch
-    case allApps
-    case emoji
-    case webSearch
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .startMenu:   return "開始選單"
-        case .startSearch: return "開始選單搜尋頁"
-        case .allApps:     return "開始選單所有應用"
-        case .emoji:       return "表情符號選擇器"
-        case .webSearch:   return "Google 搜尋"
-        }
-    }
-}
-
 /// 觸控板四／五指捏合手勢（移植自 Lunchnpai）：捏合打開設定的面板，張開手指收起。
 ///
 /// - 觸點來自私有的 MultitouchSupport（`MultitouchBridge`），辨識在 `PinchRecognizer`
@@ -147,7 +126,6 @@ final class PinchGesture {
         switch action {
         case .startMenu, .startSearch, .allApps: return fleet?.isStartMenuOpen ?? false
         case .emoji:                   return EmojiPickerController.shared.isVisible
-        case .webSearch:               return WebSearchController.shared.isVisible
         }
     }
 
@@ -157,7 +135,6 @@ final class PinchGesture {
         case .startSearch: fleet?.toggleStartMenu(search: true)
         case .allApps:     fleet?.openStartMenuAllApps()
         case .emoji:       EmojiPickerController.shared.show()
-        case .webSearch:   fleet?.toggleWebSearch()
         }
     }
 
@@ -165,7 +142,6 @@ final class PinchGesture {
         switch action {
         case .startMenu, .startSearch, .allApps: fleet?.closeStartMenus()
         case .emoji:                   EmojiPickerController.shared.close()
-        case .webSearch:               WebSearchController.shared.close()
         }
     }
 

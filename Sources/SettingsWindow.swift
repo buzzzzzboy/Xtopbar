@@ -335,6 +335,10 @@ struct SettingsView: View {
             LabeledContent("Google 搜尋快捷鍵") {
                 HotKeyRecorder(key: $prefs.webSearchHotKey)
             }
+
+            Text("工作列的放大鏡和這組快捷鍵都會打開開始選單的搜尋頁。輸入關鍵字後選最下面的「網頁」，按 Return 在預設瀏覽器開啟；按 Tab 切換 Google 搜尋和 Google AI Mode。")
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
         }
 
         Section("表情符號") {

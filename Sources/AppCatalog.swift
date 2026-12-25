@@ -803,7 +803,7 @@ final class AppCatalog: ObservableObject {
             return true
         }
         if let rect = tabFrames[Self.webSearchButtonID], rect.contains(point) {
-            host?.toggleWebSearch()
+            host?.toggleStartSearch()
             return true
         }
         if let (widget, part) = widgetHit(at: point) {

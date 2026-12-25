@@ -151,12 +151,6 @@ final class StartMenuController {
                 BrowserProfiles.open(profile, bundleID: app.bundleID, appURL: app.url)
             },
             onOpenWeb: { [weak self] in self?.openWeb() },
-            onWebSearch: { [weak self] in
-                guard let self else { return }
-                let screen = self.panel.screen
-                self.close(animated: false)
-                WebSearchController.shared.show(on: screen)
-            },
             onSettings: { [weak self] in
                 self?.close()
                 SettingsWindowController.shared.show()

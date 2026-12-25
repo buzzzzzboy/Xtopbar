@@ -277,6 +277,8 @@ final class Preferences: ObservableObject {
         }
     }
 
+    /// Google 搜尋的全局快捷键：和 `startSearchHotKey` 一样打开开始菜单的搜索页（网页那一行在那里）。
+    /// 两组都留着，以前按惯哪一组都照样能用。nil = 不用快捷键
     @Published var webSearchHotKey: HotKey? = .defaultWebSearch {
         didSet {
             d.set(webSearchHotKey.flatMap { try? JSONEncoder().encode($0) } ?? Data(), forKey: Key.webSearchHotKey)
@@ -656,7 +658,7 @@ final class Preferences: ObservableObject {
         if d.object(forKey: Key.emojiDoubleOption) != nil { emojiDoubleOption = d.bool(forKey: Key.emojiDoubleOption) }
         if d.object(forKey: Key.pinchEnabled) != nil { pinchEnabled = d.bool(forKey: Key.pinchEnabled) }
         if d.object(forKey: Key.pinchMinFingers) != nil { pinchMinFingers = d.integer(forKey: Key.pinchMinFingers) == 5 ? 5 : 4 }
-        if let raw = d.string(forKey: Key.pinchAction), let a = PinchAction(rawValue: raw) { pinchAction = a }
+        if let raw = d.string(forKey: Key.pinchAction), let a = PinchAction(stored: raw) { pinchAction = a }
         if let data = d.data(forKey: Key.emojiHotKey) {
             emojiHotKey = data.isEmpty ? nil : (try? JSONDecoder().decode(HotKey.self, from: data)) ?? .defaultEmoji
         }
@@ -691,7 +693,7 @@ final class Preferences: ObservableObject {
     ]
 }
 
-/// 条以外的地方（预览、⌥Tab、右键菜单、搜索浮窗）共用的缩放，跟着现在这套长相的「整體縮放」走。
+/// 条以外的地方（预览、⌥Tab、右键菜单）共用的缩放，跟着现在这套长相的「整體縮放」走。
 /// 条本身的尺寸从 `LookMetrics` 读。
 ///
 /// 缩放乘在**布局常量本身**上，而不是给视图套 `scaleEffect` ——
