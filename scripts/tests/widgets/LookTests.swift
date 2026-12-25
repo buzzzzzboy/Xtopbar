@@ -6,6 +6,8 @@ import CoreGraphics
 func runLookTests() {
     lookModelTests()
     lookLayoutTests()
+    lookMetricsTests()
+    clockTests()
 }
 
 /// `row("start apps +clock")`：`+` = 和左边连成一块；`text` 反过来印
@@ -122,4 +124,62 @@ private func lookLayoutTests() {
     check(text(LookEditing.setJoined(.start, true, in: row("start apps"))) == "start apps", "firstCannotJoin")
     check(text(LookEditing.setJoined(.apps, true, in: row("start apps"))) == "start +apps", "setJoined")
     check(LookEditing.dropIndex(x: 55, otherCenters: [20, 50, 90]) == 2, "dropIndex")
+}
+
+// MARK: - 尺寸与估宽
+
+private func lookMetricsTests() {
+    let p = LookMetrics(plain), l = LookMetrics(large)
+    check(p.barBaseHeight == 42 && l.barBaseHeight == 58, "heights")
+    check(p.cornerRadius == 21 && l.cornerRadius == 29 && LookMetrics(slim).cornerRadius == 34 / 2 * 0.45, "cornerRadius")
+    var tall = plain; tall.apps.iconSize = 40
+    check(LookMetrics(tall).barBaseHeight == 52 && tall.height == 42, "heightGrowsForIcon")
+    tall.apps.showNames = false; tall.apps.showRunningDot = true
+    check(LookMetrics(tall).barBaseHeight == 54, "heightGrowsForIconAndDot")
+    var small = plain; small.scale = 0.9
+    check(LookMetrics(small).barHeight == 38 && LookMetrics(small).gap == 9, "scaleRoundsToHalfPoint")
+
+    check(p.appButton(text: 50, idlePinned: false) == 92 && p.appButton(text: 50, idlePinned: true) == 30, "appButtonLabel")
+    check(l.appButton(text: 50, idlePinned: false) == 48 && l.windowButton(text: 300, cap: 160, profileTag: 0) == 48, "appButtonIcon")
+    check(p.windowButton(text: 300, cap: 160, profileTag: 0) == 202 && p.windowButton(text: 48, cap: 160, profileTag: 20) == 111,
+          "windowButtonCapped")
+    check(p.minTabs == 56 && l.minTabs == 74, "minTabs")
+
+    // 和 v2.19.1 相同的数字
+    check(p.widget(.nowPlaying, text: 500, hasTrack: true) == 242 && p.widget(.nowPlaying, text: nil, hasTrack: false) == 58, "nowPlayingLabel")
+    check(l.widget(.nowPlaying, text: 500, hasTrack: true) == 130 && l.widget(.nowPlaying, text: nil, hasTrack: false) == 66, "nowPlayingIcon")
+    check(p.widget(.systemStats, text: nil, hasTrack: false) == 150 && l.widget(.systemStats, text: nil, hasTrack: false) == 46, "stats")
+    check(p.widget(.salary, text: 120, hasTrack: false) == 163 && l.widget(.salary, text: 120, hasTrack: false) == 58, "salary")
+    let f = LookItem.Kind.folder(UUID())
+    check(p.widget(f, text: 50, hasTrack: false) == 97 && p.widget(f, text: 999, hasTrack: false) == 167, "folder")
+    check(p.widget(.start, text: nil, hasTrack: false) == 42 && l.widget(.search, text: nil, hasTrack: false) == 58, "roundButtons")
+    check(p.widget(.clock, text: 70.2, hasTrack: false) == 87, "clockWidth")
+
+    // 矮条放精简小工具：封面跟着缩，条不变高
+    let sm = LookMetrics(slim)
+    check(sm.barBaseHeight == 34 && sm.coverSize(hasTrack: true) == 21 && sm.widget(.nowPlaying, text: 500, hasTrack: true) == 90,
+          "compactWidgetFitsShortBar")
+    // 每个小工具各看自己的选项
+    var mixed = plain; mixed.widgets["salary"] = WidgetOptions(compact: true); mixed.widgets["systemStats"] = WidgetOptions(fontSize: 16)
+    check(LookMetrics(mixed).widget(.salary, text: 120, hasTrack: false) == 42
+          && LookMetrics(mixed).widget(.systemStats, text: nil, hasTrack: false) == 200
+          && LookMetrics(mixed).widget(f, text: 50, hasTrack: false) == 97, "perWidgetOptions")
+}
+
+// MARK: - 时钟
+
+private func clockTests() {
+    let tz = TimeZone(identifier: "Asia/Taipei")!, gb = Locale(identifier: "en_GB"), tw = Locale(identifier: "zh_TW")
+    let day = ISO8601DateFormatter().date(from: "2026-12-25T06:30:20Z")!   // 台北 14:30:20、星期五
+    let full = ClockText.string(day, showDate: true, showWeekday: true, locale: gb, timeZone: tz)
+    check(full.contains("14:30") && full.contains("25") && full.contains("Fri") && !full.contains(" at "), "clockFull")
+    check(ClockText.string(day, showDate: false, showWeekday: false, locale: gb, timeZone: tz) == "14:30", "clockTimeOnly")
+    let chinese = ClockText.string(day, showDate: true, showWeekday: true, locale: tw, timeZone: tz)
+    check(chinese.contains("12月25日") && chinese.contains("2:30"), "clockFollowsLocale")
+    let weekdayOnly = ClockText.string(day, showDate: false, showWeekday: true, locale: gb, timeZone: tz)
+    check(weekdayOnly == "Fri 14:30", "clockWeekdayOnly")
+    check(ClockText.nextMinute(after: day).timeIntervalSince(day) == 40, "clockNextMinute")
+    check(ClockText.nextMinute(after: day.addingTimeInterval(40)).timeIntervalSince(day) == 100, "clockNextMinuteOnTheDot")
+    check(ClockText.widthSamples(showDate: true, showWeekday: true, locale: gb).count == 14
+          && Set(ClockText.widthSamples(showDate: true, showWeekday: true, locale: gb)).count == 14, "clockSamples")
 }
