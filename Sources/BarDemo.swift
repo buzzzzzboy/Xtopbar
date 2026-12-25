@@ -45,7 +45,9 @@ enum BarDemo {
     // MARK: - 排版基准
 
     /// `--dump-bar-frames <档案>`：把示范内容排一次，每个元件的位置大小写成 JSON 就结束。
-    /// 不建工作列、不注册快捷键（见 `scripts/test-bar-frames.sh`）
+    /// 不建工作列、不注册快捷键（见 `scripts/test-bar-frames.sh`）。
+    /// 加上 `--from-other-look`：先用另一套很不一样的长相排好，再像拖滑杆那样换成要测的这套 ——
+    /// 执行中换长相，排出来要和一开始就用这套完全相同
     static var dumpPath: String? {
         let args = CommandLine.arguments
         guard let i = args.firstIndex(of: "--dump-bar-frames"), args.indices.contains(i + 1) else { return nil }
@@ -66,7 +68,7 @@ enum BarDemo {
         window.contentView = host
         self.window = window
 
-        Task { @MainActor in
+        func settle() async {
             var last: [String: CGRect] = [:]
             var stable = 0
             // 宽度是「画出来 → 量 → 回填」，要跑几轮才定下来；连续几轮没变才算数
@@ -83,6 +85,20 @@ enum BarDemo {
                 FileHandle.standardError.write(Data("排版没有定下来：\(last)\n".utf8))
                 exit(1)
             }
+        }
+
+        Task { @MainActor in
+            if CommandLine.arguments.contains("--from-other-look") {
+                let target = Preferences.shared.look
+                var other = target.applying(target.apps.showNames ? .largeIcons : .compact)
+                (other.scale, other.gap, other.apps.windowNameCap) = (0.8, 24, 60)
+                LiveLook.shared.edit { $0 = other }
+                catalog.reexpand()
+                await settle()
+                LiveLook.shared.edit { $0 = target }
+                catalog.reexpand()
+            }
+            await settle()
             write(catalog, to: path)
             exit(0)
         }
@@ -94,7 +110,9 @@ enum BarDemo {
         // 小工具的 id 换成「种类 + 由左到右第几颗」：之后 id 的写法改了，数字照样能比
         var count: [String: Int] = [:]
         var renamed: [(from: String, to: String)] = []
-        let widgets = catalog.demoWidgetIDs.compactMap { id, name in catalog.tabFrames[id].map { (id, name, $0.minX) } }
+        let widgets = Preferences.shared.look.items.map(\.kind).filter(\.isWidget).compactMap { kind in
+            catalog.tabFrames[kind.hitID].map { (kind.hitID, kind.folderID == nil ? kind.rawValue : "folder", $0.minX) }
+        }
         for (id, name, _) in widgets.sorted(by: { $0.2 < $1.2 }) {
             count[name, default: 0] += 1
             renamed.append((id, "\(name)\(count[name]!)"))
@@ -104,7 +122,7 @@ enum BarDemo {
             let key = rule.map { $0.to + id.dropFirst($0.from.count) } ?? id
             frames[key] = [round2(r.minX), round2(r.minY), round2(r.width), round2(r.height)]
         }
-        let metrics = catalog.layoutMetrics()
+        let metrics = catalog.layoutMetrics(.current)
         var buttons: [String: Double] = [:]
         for entry in catalog.groups.flatMap(\.entries) {
             buttons[entry.id] = round2(entry.window == nil ? metrics.appButton(entry)

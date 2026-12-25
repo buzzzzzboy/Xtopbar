@@ -1,3 +1,4 @@
+import SwiftUI
 import AppKit
 
 /// 拖滑杆、拖把手期间的临时长相。
@@ -43,5 +44,22 @@ final class LiveLook: ObservableObject {
         }
         idle = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
+    }
+}
+
+extension LookMetrics {
+    /// 现在该画的长相的尺寸
+    @MainActor static var current: LookMetrics { LookMetrics(Preferences.shared.look) }
+}
+
+private struct LookMetricsKey: EnvironmentKey {
+    static let defaultValue = LookMetrics(.make(.plain))
+}
+
+extension EnvironmentValues {
+    /// 条上的视图一律从这里读尺寸，由 `TabBarView` 根部设定
+    var lookMetrics: LookMetrics {
+        get { self[LookMetricsKey.self] }
+        set { self[LookMetricsKey.self] = newValue }
     }
 }

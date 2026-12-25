@@ -23,6 +23,12 @@ struct LookMetrics: Equatable {
     /// 缩放一个字号（同样取半 pt）
     func font(_ v: CGFloat) -> CGFloat { s(v) }
 
+    /// 小工具里的字：`v` 是字级 12 时的大小，跟着那个元件的字级等比缩放
+    func font(_ v: CGFloat, for kind: LookItem.Kind) -> CGFloat { font(v * look.options(for: kind).fontSize / 12) }
+    /// 「精簡」小工具里的图案：`v` 是条高 58 时的大小，跟着条高等比缩放，不会把矮的条撑高
+    func compact(_ v: CGFloat) -> CGFloat { s(v * barBaseHeight / 58) }
+
+    var scale: CGFloat { look.scale }
     var barHeight: CGFloat { s(barBaseHeight) }
     /// 100% = 膠囊，和里面的玻璃药丸同心
     var cornerRadius: CGFloat { barHeight / 2 * look.cornerFraction }
@@ -44,6 +50,9 @@ struct LookMetrics: Equatable {
         guard look.apps.showNames else { return look.apps.iconSize + 12 }
         return 18 + look.apps.iconSize + 6 + min(text + 1, cap) + (look.apps.showProfileTag ? profileTag : 0)
     }
+
+    /// 视窗数圆圈：图标 18 时 12，图标 36 时 16
+    var badgeSize: CGFloat { 12 + (look.apps.iconSize - 18) * 2 / 9 }
 
     /// 资料夹名称最宽
     static let folderNameCap: CGFloat = 120

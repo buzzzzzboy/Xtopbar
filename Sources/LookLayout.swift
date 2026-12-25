@@ -6,6 +6,9 @@ struct LookPiece: Equatable {
     var kinds: [LookItem.Kind]
     /// App 按钮区在这一块里
     var hasApps: Bool
+
+    /// 画面上认这一块用：App 按钮区那块永远是同一块，旁边的元件来来去去不重建
+    var id: LookItem.Kind { hasApps ? .apps : kinds[0] }
 }
 
 /// 一排元件怎么分块、把手放哪、放不下时收谁。纯逻辑，不碰 AppKit
@@ -97,5 +100,21 @@ enum LookEditing {
         let removed = copy.remove(at: index)
         if !removed.joinsPrevious, copy.indices.contains(index) { copy[index].joinsPrevious = false }
         return copy
+    }
+}
+
+/// 什么变了会影响小工具的宽度 / 显示
+enum WidgetChange {
+    case nowPlaying, folders, salary
+
+    /// 长相里没有对应的小工具就不必重排：没放的人换歌、改资料夹名都不该动到条
+    func affects(_ look: Look) -> Bool {
+        look.items.contains { item in
+            switch self {
+            case .nowPlaying: return item.kind == .nowPlaying
+            case .folders:    return item.kind.folderID != nil
+            case .salary:     return item.kind == .salary
+            }
+        }
     }
 }

@@ -281,7 +281,7 @@ struct BackgroundFolderChip: View {
     @ObservedObject var catalog: AppCatalog
     @ObservedObject var prefs: Preferences
     @ObservedObject var state: BackgroundFolderController.State
-    @ObservedObject var liveScale = LiveScale.shared
+    @ObservedObject var liveLook = LiveLook.shared
 
     @State private var hovering = false
 
@@ -290,7 +290,8 @@ struct BackgroundFolderChip: View {
     var body: some View {
         let side = TTLayout.barHeight
         // 四个迷你图标围成的方块：小一点，留出四周的玻璃边
-        let tile = side * (prefs.iconOnly ? 0.62 : 0.6)
+        let m = LookMetrics.current
+        let tile = side * (m.look.apps.showNames ? 0.6 : 0.62)
         let mini = (tile - TTLayout.s(2)) / 2
         ZStack {
             RoundedRectangle(cornerRadius: TTLayout.s(9), style: .continuous)
@@ -319,8 +320,8 @@ struct BackgroundFolderChip: View {
             .scaleEffect(hovering && !state.open ? 1.08 : 1)
         }
         .frame(width: side, height: side)
-        .background(GlassBackdrop(style: prefs.glassStyle, cornerRadius: TTLayout.barCornerRadius))
-        .clipShape(RoundedRectangle(cornerRadius: TTLayout.barCornerRadius, style: .continuous))
+        .background(GlassBackdrop(style: prefs.glassStyle, cornerRadius: m.cornerRadius))
+        .clipShape(RoundedRectangle(cornerRadius: m.cornerRadius, style: .continuous))
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .animation(prefs.animationsEnabled ? .easeOut(duration: 0.11) : nil, value: hovering)

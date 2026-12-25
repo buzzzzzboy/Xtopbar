@@ -84,8 +84,8 @@ struct TaskbarMenuView: View {
     @ObservedObject var model: TaskbarMenuModel
     @ObservedObject var prefs: Preferences
 
-    /// 圆角跟着条的设定走（设置里的「圓角」），和条、资料夹看起来是一套
-    private var radius: CGFloat { TTLayout.barCornerRadius }
+    /// 半个条高。不跟长相的「圓角」走：条调成方角时，菜单照样是现在这个样子
+    private var radius: CGFloat { TTLayout.barHeight / 2 }
     /// 行高亮和外框同心：外圆角减去行左右内缩的 4pt
     private var rowRadius: CGFloat { max(radius - TTLayout.s(4), TTLayout.s(3)) }
 

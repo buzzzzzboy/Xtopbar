@@ -33,12 +33,6 @@ struct TaskbarWidget: Codable, Identifiable, Equatable {
     var id = UUID()
     var kind: Kind
     var slot: TaskbarWidgetSlot
-
-    /// 窗口层命中测试的保留 id（同 `AppCatalog.startButtonID`）
-    var hitID: String { "__widget__\(id.uuidString)" }
-    /// 正在播放两端的上一首 / 下一首
-    var prevHitID: String { hitID + "__prev" }
-    var nextHitID: String { hitID + "__next" }
 }
 
 /// 第一次启动新版时读到的旧设定

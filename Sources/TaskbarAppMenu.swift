@@ -118,7 +118,7 @@ enum TaskbarAppMenu {
         items.append(TaskbarMenuItem(title: "保留在工作列", symbol: "pin", checked: entry.isPinned) {
             if entry.isPinned { catalog.unpinFromDock(entry.appID) } else { catalog.pinToDock(entry) }
         })
-        if Preferences.shared.showStartButton {
+        if Preferences.shared.look.contains(.start) {
             if catalog.isStartPinned(entry.appID) {
                 items.append(TaskbarMenuItem(title: "從開始選單取消固定", symbol: "star.slash") {
                     catalog.unpinFromStart(entry.appID)

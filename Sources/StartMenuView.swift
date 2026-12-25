@@ -347,8 +347,8 @@ struct StartMenuView: View {
     private func folderMenu(_ folder: StartFolder) -> some View {
         Button("開啟") { openFolder(folder.id) }
         Button("重新命名") { openFolder(folder.id, rename: true) }
-        Button("放到工作列") { catalog.addTaskbarWidget(.folder(folder.id), slot: .afterBar) }
-            .disabled(!TaskbarWidgetList.canAdd(.folder(folder.id), to: prefs.taskbarWidgets))
+        Button("放到工作列") { prefs.editLook { $0.items = LookEditing.add(.folder(folder.id), to: $0.items) } }
+            .disabled(prefs.look.contains(.folder(folder.id)))
         Divider()
         Button("刪除資料夾") { catalog.deleteStartFolder(folder.id) }
     }

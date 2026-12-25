@@ -257,13 +257,6 @@ struct SettingsView: View {
         }
 
         Section("樣式") {
-            Toggle("只顯示圖示（Dock 風格）", isOn: $prefs.iconOnly)
-                .toggleStyle(.switch)
-
-            Text("開：大圖示 + 執行指示點，名字懸停顯示。關：圖示 + 名稱的標籤。")
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-
             WindowTitleAppsRow(prefs: prefs)
 
             Picker("工作列按鈕", selection: $prefs.taskbarGrouping) {
@@ -339,16 +332,11 @@ struct SettingsView: View {
                 .foregroundStyle(.secondary)
         }
 
-        TaskbarWidgetsSection(prefs: prefs)
+        if prefs.look.contains(.salary) {
+            Section("薪水累積器") { SalarySettings(prefs: prefs) }
+        }
 
         Section("開始選單") {
-            Toggle("顯示開始按鈕", isOn: $prefs.showStartButton)
-                .toggleStyle(.switch)
-
-            Text("條最左邊加一個 Windows 風格的開始按鈕：搜尋、已固定、最近使用、所有應用。")
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-
             LabeledContent("搜尋快捷鍵") {
                 HotKeyRecorder(key: $prefs.startSearchHotKey)
             }
@@ -368,9 +356,6 @@ struct SettingsView: View {
         }
 
         Section("Google 搜尋") {
-            Toggle("在工作列顯示搜尋按鈕", isOn: $prefs.showWebSearchButton)
-                .toggleStyle(.switch)
-
             LabeledContent("Google 搜尋快捷鍵") {
                 HotKeyRecorder(key: $prefs.webSearchHotKey)
             }
@@ -632,7 +617,7 @@ private struct WindowTitleAppsRow: View {
                 .foregroundStyle(.secondary)
         }
         .padding(.vertical, 2)
-        .disabled(prefs.iconOnly)
+        .disabled(!prefs.look.apps.showNames)
         .onAppear {
             running = NSWorkspace.shared.runningApplications.compactMap { app in
                 guard app.activationPolicy == .regular, let bid = app.bundleIdentifier else { return nil }
@@ -1092,8 +1077,6 @@ private struct SalarySettings: View {
     }
 }
 
-/// 设定 → Dock 与开始菜单 →「工作列小工具」：一列一颗（名字 / 槽位 / 上下移 / 移除）+ 新增菜单。
-/// 直接改偏好（规则同 `AppCatalog` 那几个方法，都走 `TaskbarWidgetList`），条订阅偏好自己重排
 /// 触控板四／五指捏合：开关、手指数、打开什么；系统自己的捏合手势还开着时提示去关
 private struct PinchGestureSection: View {
     @ObservedObject var prefs: Preferences
@@ -1144,97 +1127,6 @@ private struct PinchGestureSection: View {
         .onAppear { systemPinchOn = PinchGesture.systemPinchGestureEnabled }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             systemPinchOn = PinchGesture.systemPinchGestureEnabled
-        }
-    }
-}
-
-private struct TaskbarWidgetsSection: View {
-    @ObservedObject var prefs: Preferences
-
-    var body: some View {
-        Section("工作列小工具") {
-            if prefs.taskbarWidgets.isEmpty {
-                Text("還沒有加入小工具")
-                    .foregroundStyle(.secondary)
-            }
-            ForEach(prefs.taskbarWidgets) { widget in
-                HStack(spacing: 8) {
-                    Label(name(widget), systemImage: symbol(widget))
-                    Spacer()
-                    Picker("位置", selection: Binding(
-                        get: { widget.slot },
-                        set: { prefs.taskbarWidgets = TaskbarWidgetList.moving(widget.id, to: $0, in: prefs.taskbarWidgets) }
-                    )) {
-                        ForEach(TaskbarWidgetSlot.allCases) { Text($0.title).tag($0) }
-                    }
-                    .labelsHidden()
-                    .fixedSize()
-                    Button { shift(widget, -1) } label: { Image(systemName: "chevron.up") }
-                        .help("在同一個位置裡往左移")
-                    Button { shift(widget, 1) } label: { Image(systemName: "chevron.down") }
-                        .help("在同一個位置裡往右移")
-                    Button { prefs.taskbarWidgets.removeAll { $0.id == widget.id } } label: {
-                        Image(systemName: "minus.circle")
-                    }
-                    .help("從工作列移除")
-                }
-                .buttonStyle(.borderless)
-            }
-
-            Menu("新增小工具") {
-                addButton("正在播放", .nowPlaying)
-                addButton("CPU 與記憶體", .systemStats)
-                addButton("薪水累積器", .salary)
-                Menu("資料夾") {
-                    if prefs.startFolders.isEmpty {
-                        Text("開始選單裡還沒有資料夾")
-                    }
-                    ForEach(prefs.startFolders) { folder in
-                        addButton(folder.name.isEmpty ? "未命名" : folder.name, .folder(folder.id))
-                    }
-                }
-            }
-            .fixedSize()
-
-            if prefs.taskbarWidgets.contains(where: { $0.kind == .salary }) {
-                SalarySettings(prefs: prefs)
-            }
-
-            Text("把正在播放、CPU 與記憶體、薪水累積器、開始選單的資料夾放到工作列上。位置可以選開始按鈕左右、搜尋右邊、工作列開頭 / 結尾或最右邊；在小工具上按右鍵也能調整。")
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-        }
-    }
-
-    private func addButton(_ title: String, _ kind: TaskbarWidget.Kind) -> some View {
-        Button(title) {
-            guard TaskbarWidgetList.canAdd(kind, to: prefs.taskbarWidgets) else { return }
-            prefs.taskbarWidgets.append(TaskbarWidget(kind: kind, slot: .afterBar))
-        }
-        .disabled(!TaskbarWidgetList.canAdd(kind, to: prefs.taskbarWidgets))
-    }
-
-    private func shift(_ widget: TaskbarWidget, _ offset: Int) {
-        prefs.taskbarWidgets = TaskbarWidgetList.shifting(widget.id, by: offset, in: prefs.taskbarWidgets)
-    }
-
-    private func name(_ widget: TaskbarWidget) -> String {
-        switch widget.kind {
-        case .nowPlaying: return "正在播放"
-        case .systemStats: return "CPU 與記憶體"
-        case .salary: return "薪水累積器"
-        case .folder(let id):
-            let name = prefs.startFolders.first { $0.id == id }?.name ?? ""
-            return "資料夾：" + (name.isEmpty ? "未命名" : name)
-        }
-    }
-
-    private func symbol(_ widget: TaskbarWidget) -> String {
-        switch widget.kind {
-        case .nowPlaying: return "music.note"
-        case .systemStats: return "cpu"
-        case .salary: return "dollarsign.circle"
-        case .folder: return "folder"
         }
     }
 }

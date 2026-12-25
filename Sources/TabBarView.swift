@@ -20,9 +20,15 @@ struct TabContentFramesKey: PreferenceKey {
 
 /// 内容实测宽度上报：面板宽度按它裁，避免算窄了把最右边的标签切掉
 struct BarContentWidthKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = max(value, nextValue())
+    /// 连同画的时候用的尺寸一起报
+    struct Measured: Equatable {
+        var width: CGFloat = 0
+        var metrics: LookMetrics?
+    }
+    static var defaultValue = Measured()
+    static func reduce(value: inout Measured, nextValue: () -> Measured) {
+        let next = nextValue()
+        if next.width > value.width { value = next }
     }
 }
 
@@ -98,14 +104,22 @@ struct GlassPill: View {
     }
 }
 
-/// 开始按钮：拆在条外左边，单独一颗圆形玻璃（直径 = 条高），整颗圆都是命中区域。
+extension LookMetrics {
+    /// 一块玻璃的外形
+    var shape: RoundedRectangle { RoundedRectangle(cornerRadius: cornerRadius, style: .continuous) }
+    /// 开始 / 搜索那两颗：圆角 100% 时是正圆
+    var roundShape: AnyShape { look.cornerFraction >= 1 ? AnyShape(Circle()) : AnyShape(shape) }
+}
+
+/// 开始按钮：一颗圆形玻璃（直径 = 条高），整颗圆都是命中区域。
 /// 点击同样由窗口层命中测试处理，命中区域用保留 id `AppCatalog.startButtonID` 上报。
 struct StartButton: View {
-    let iconOnly: Bool
     let isOpen: Bool
+    /// 自成一块：自己垫玻璃。连在别的元件旁边时玻璃由那一块统一画
+    var ownGlass = true
     var animated: Bool = true
-    var glassStyle: GlassStyle = .liquid
 
+    @Environment(\.lookMetrics) private var m
     @State private var hovering = false
 
     /// Logo（和 App 图标同一张，Resources/Logo.png）。原图是白色，
@@ -113,6 +127,7 @@ struct StartButton: View {
     private static let logo: NSImage? = Bundle.main.image(forResource: "Logo")
 
     var body: some View {
+        let size = m.look.startIconSize
         Group {
             if let logo = Self.logo {
                 Image(nsImage: logo)
@@ -120,20 +135,20 @@ struct StartButton: View {
                     .resizable()
                     .interpolation(.high)
                     .aspectRatio(contentMode: .fit)
-                    .frame(width: TTLayout.s(iconOnly ? 24 : 17), height: TTLayout.s(iconOnly ? 24 : 17))
+                    .frame(width: m.s(size), height: m.s(size))
                     .foregroundStyle(.primary)
             } else {
                 Image(systemName: "square.grid.2x2.fill")
-                    .font(.system(size: TTLayout.font(iconOnly ? 24 : 15), weight: .semibold))
+                    .font(.system(size: m.font(size), weight: .semibold))
                     .foregroundStyle(.primary)
             }
         }
-            .frame(width: TTLayout.barHeight, height: TTLayout.barHeight)
+            .frame(width: m.barHeight, height: m.barHeight)
             // 悬停 / 打开的底铺满整颗圆，外面垫一颗和条同材质的圆形玻璃
             .background { highlight }
-            .background(GlassBackdrop(style: glassStyle, cornerRadius: TTLayout.barHeight / 2))
-            .clipShape(Circle())
-            .contentShape(Circle())
+            .background { if ownGlass { GlassBackdrop(style: m.look.glassStyle, cornerRadius: m.cornerRadius) } }
+            .clipShape(m.roundShape)
+            .contentShape(m.roundShape)
             .onHover { hovering = $0 }
             .animation(animated ? .easeOut(duration: 0.11) : nil, value: hovering)
             .animation(animated ? .easeOut(duration: 0.11) : nil, value: isOpen)
@@ -158,21 +173,21 @@ struct StartButton: View {
     }
 }
 
-/// 条左边那颗圆和条之间的缝兼「调大小」把手：同系统 Dock 的分隔线，按住上下拖改界面缩放。
+/// App 按钮区那块旁边的缝兼「调大小」把手（哪一边见 `LookLayout.handleSide`）：同系统 Dock 的分隔线，按住上下拖改界面缩放。
 /// 平时不画线（缝本身就分开了），指到 / 拖着才浮出一条 1pt 的线；
 /// 命中区域铺满整条的高度（拖动由窗口层处理，id `AppCatalog.resizeHandleID`）
 struct ResizeHandle: View {
-    let iconOnly: Bool
     /// 正在拖：线加深，看得出抓住了
     let active: Bool
 
+    @Environment(\.lookMetrics) private var m
     @State private var hovering = false
 
     var body: some View {
         Rectangle()
             .fill(.primary.opacity(active || hovering ? 0.32 : 0))
-            .frame(width: 1, height: TTLayout.s(iconOnly ? 30 : 16))
-            .frame(width: TTLayout.detachedStartGap)
+            .frame(width: 1, height: m.s(m.look.apps.showNames ? 16 : 30))
+            .frame(width: m.gap)
             .frame(maxHeight: .infinity)
             .contentShape(Rectangle())
             .onHover { inside in
@@ -209,8 +224,6 @@ struct AppTab: View {
     let isActive: Bool
     let needsAttention: Bool
     var animated: Bool = true
-    /// Dock 风格：只画大图标 + 运行小圆点，名字放进悬停提示
-    var iconOnly: Bool = false
     /// 指针是否还在整条悬浮条上。窗口被 orderOut 时 onHover 可能收不到
     /// false，用外层信号兜底，免得下次唤出时残留高亮
     var barHovered: Bool = true
@@ -221,20 +234,23 @@ struct AppTab: View {
     // 药丸 / 悬停底不画在标签里，由 TabBarView 统一画一颗、在标签之间滑
     var onHoverChange: (Bool) -> Void = { _ in }
 
+    @Environment(\.lookMetrics) private var m
     @State private var hovering = false
+
+    private var options: AppButtonOptions { m.look.apps }
 
     /// 只在"指针在标签上"且"指针还在条上"时才热
     private var hot: Bool { hovering && barHovered }
 
     var body: some View {
         Group {
-            if iconOnly { dockCell } else { labelCell }
+            if options.showNames { labelCell } else { dockCell }
         }
         .background {
             // 拖着的标签自己垫一颗浮起来的，跟手走（共用的药丸拖动中不跟，见 TabBarView.pillLayer）
             if dragging { GlassPill(kind: .lifted) }
         }
-        .contentShape(RoundedRectangle(cornerRadius: TTLayout.s(9), style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: m.s(9), style: .continuous))
         .onHover { value in
             hovering = value
             onHoverChange(value)
@@ -270,36 +286,36 @@ struct AppTab: View {
         return entry.displayName + (entry.windowCount >= 2 ? "（\(entry.windowCount) 個視窗）" : "")
     }
 
-    /// Dock 风格：大图标 + 下方运行指示点（同 macOS Dock：有点 = 在运行）
+    private var icon: some View {
+        Image(nsImage: entry.icon)
+            .resizable()
+            .interpolation(.high)
+            .frame(width: m.s(options.iconSize), height: m.s(options.iconSize))
+            .overlay(alignment: .topTrailing) { windowBadge }
+    }
+
+    /// 不显示名字：图标 + 下方运行指示点（同 macOS Dock：有点 = 在运行），名字放进悬停提示
     private var dockCell: some View {
-        VStack(spacing: TTLayout.s(3)) {
-            Image(nsImage: entry.icon)
-                .resizable()
-                .interpolation(.high)
-                .frame(width: TTLayout.s(36), height: TTLayout.s(36))
-                .overlay(alignment: .topTrailing) { windowBadge(size: 16) }
+        VStack(spacing: m.s(3)) {
+            icon
                 .overlay(alignment: .topLeading) {
                     attentionDot(size: 7)
                         .overlay { Circle().strokeBorder(.white, lineWidth: 1) }
                         .opacity(needsAttention ? 1 : 0)
-                        .offset(y: TTLayout.s(-2))
+                        .offset(y: m.s(-2))
                 }
             runningDot(visible: entry.isRunning)
         }
-        .padding(.horizontal, TTLayout.s(6))
-        .padding(.top, TTLayout.s(5))
-        .padding(.bottom, TTLayout.s(2))
+        .padding(.horizontal, m.s(6))
+        .padding(.top, m.s(5))
+        .padding(.bottom, m.s(2))
     }
 
     /// 标签风格：图标 + 名称。没在运行的固定项只放图标；不画运行小圆点
     /// （标签模式靠有没有名字就能分辨，小圆点反而像多余的装饰）。
     private var labelCell: some View {
-        HStack(spacing: TTLayout.s(6)) {
-            Image(nsImage: entry.icon)
-                .resizable()
-                .interpolation(.high)
-                .frame(width: TTLayout.s(18), height: TTLayout.s(18))
-                .overlay(alignment: .topTrailing) { windowBadge(size: 12) }
+        HStack(spacing: m.s(6)) {
+            icon
             if let profile = entry.profile, entry.window != nil, showsName {
                 profileTag(profile)
             }
@@ -310,14 +326,14 @@ struct AppTab: View {
                     // 会经 BarContentWidthKey 传导出去让整条面板宽度抖动。
                     // 高亮现在会随指针频繁进出，这个抖动会变得很明显。
                     // 选中态改用满不透明度的文字 + 蓝底 + 描边来表达。
-                    .font(.system(size: TTLayout.font(12), weight: .medium))
+                    .font(.system(size: m.font(options.fontSize), weight: .medium))
                     .foregroundStyle(.primary.opacity(isActive ? 1.0 : (entry.isRunning ? 0.85 : 0.55)))
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .fixedSize(horizontal: !entry.titleTruncated, vertical: false)
                     .overlay(alignment: .leading) {
                         // 用标题前本来就有的间距，按钮宽度和合并判断不变。
-                        let gap = TTLayout.s(0.5)
+                        let gap = m.s(0.5)
                         attentionDot(size: 4)
                             .opacity(needsAttention ? 1 : 0)
                             .alignmentGuide(.leading) { $0[.trailing] + gap }
@@ -325,16 +341,16 @@ struct AppTab: View {
             }
         }
         // 只有图标时左右也收成 6pt，和上下一样，成一个方块
-        .padding(.horizontal, TTLayout.s(showsName ? 9 : 6))
-        .padding(.vertical, TTLayout.s(6))
+        .padding(.horizontal, m.s(showsName ? 9 : 6))
+        .padding(.vertical, m.s(6))
         // 标题太长的视窗按钮才定宽（截断）；其余按标题实际宽度撑开，跟名字一样长
-        .frame(width: entry.titleTruncated ? TTLayout.s(entry.buttonWidth) : nil, alignment: .leading)
+        .frame(width: entry.titleTruncated ? m.s(entry.buttonWidth) : nil, alignment: .leading)
     }
 
     private func attentionDot(size: CGFloat) -> some View {
         Circle()
             .fill(Color(nsColor: .systemBlue))
-            .frame(width: TTLayout.s(size), height: TTLayout.s(size))
+            .frame(width: m.s(size), height: m.s(size))
             .allowsHitTesting(false)
             .accessibilityHidden(true)
     }
@@ -343,27 +359,27 @@ struct AppTab: View {
     private func profileTag(_ profile: BrowserProfiles.WindowProfile) -> some View {
         let (fill, text) = PreviewCard.tagColors(profile)
         return Text(profile.name)
-            .font(.system(size: TTLayout.font(9), weight: .semibold))
+            .font(.system(size: m.font(9 * options.fontSize / 12), weight: .semibold))
             .foregroundStyle(text)
             .lineLimit(1)
             .truncationMode(.tail)
-            .frame(maxWidth: TTLayout.s(AppCatalog.profileTagMaxText))
+            .frame(maxWidth: m.s(AppCatalog.profileTagMaxText))
             .fixedSize()
-            .padding(.horizontal, TTLayout.s(5))
-            .padding(.vertical, TTLayout.s(1.5))
+            .padding(.horizontal, m.s(5))
+            .padding(.vertical, m.s(1.5))
             .background(fill, in: Capsule())
             // 和标题之间：HStack 的 6 已经有了，再收一点，标签和标题读起来是一组
-            .padding(.trailing, TTLayout.s(-1))
+            .padding(.trailing, m.s(-1))
     }
 
     /// 这块屏上开着 ≥ 2 扇窗口：图标右上角画个数字圆圈（多于 9 扇写 9+）。
     /// 挂在图标的 overlay 上并往外挪半个圆，不占布局，标签宽度和上报的命中区域都不变
     @ViewBuilder
-    private func windowBadge(size: CGFloat) -> some View {
+    private var windowBadge: some View {
         if entry.windowCount >= 2 {
-            let d = TTLayout.s(size)
+            let d = m.s(m.badgeSize)
             Text(entry.windowCount > 9 ? "9+" : "\(entry.windowCount)")
-                .font(.system(size: TTLayout.font(size * 0.62), weight: .bold).monospacedDigit())
+                .font(.system(size: m.font(m.badgeSize * 0.62), weight: .bold).monospacedDigit())
                 .foregroundStyle(Color.white)
                 .lineLimit(1)
                 .fixedSize()
@@ -383,7 +399,7 @@ struct AppTab: View {
     private func runningDot(visible: Bool) -> some View {
         Circle()
             .fill(.primary.opacity(visible ? 0.75 : 0))
-            .frame(width: TTLayout.s(4), height: TTLayout.s(4))
+            .frame(width: m.s(4), height: m.s(4))
     }
 
 }
@@ -400,8 +416,8 @@ struct TabBarView: View {
 
     @ObservedObject var catalog: AppCatalog
     @ObservedObject var prefs: Preferences
-    /// 拖分隔线调大小时只有条跟着这个重算（见 LiveScale）
-    @ObservedObject var liveScale = LiveScale.shared
+    /// 拖把手 / 拖滑杆时只有条跟着这个重算（见 LiveLook）
+    @ObservedObject var liveLook = LiveLook.shared
     let onHoverChange: (Bool) -> Void
 
     /// 内容比面板宽：两端加渐隐，暗示"这里还能滚"
@@ -412,30 +428,27 @@ struct TabBarView: View {
     @State private var contentFrames: [String: CGRect] = [:]
     @State private var hoveredTabID: String?
 
-    private var hasScrollingContent: Bool { !catalog.groups.isEmpty }
+    private var m: LookMetrics { .current }
 
     var body: some View {
-        let widgets = TaskbarWidgets.current(hasTabs: hasScrollingContent)
+        let pieces = catalog.pieces()
+        let appsIndex = pieces.firstIndex(where: \.hasApps)
+        let handle = LookLayout.handleSide(pieces)
         HStack(spacing: 0) {
-            // 条左边条外的东西一颗接一颗（槽 1 → 开始 → 槽 2 → 搜索 → 槽 3），中间留缝；
-            // 最后一颗和条之间的缝是调大小的把手。没有标签时条不画，右边条外的小工具直接接上
-            let left = leftOuterItems(widgets)
-            let right = widgets.afterBar.map(OuterItem.widget)
-            if hasScrollingContent {
-                outerRow(left)
-                if !left.isEmpty {
-                    ResizeHandle(iconOnly: prefs.iconOnly, active: catalog.isResizing)
+            // 一块一块玻璃，中间留缝；App 按钮区旁边的那道缝是调大小的把手
+            ForEach(Array(pieces.enumerated()), id: \.element.id) { index, piece in
+                if index > 0 {
+                    if (handle == .left && index == appsIndex) || (handle == .right && index - 1 == appsIndex) {
+                        ResizeHandle(active: catalog.isResizing)
+                    } else {
+                        Color.clear.frame(width: m.gap)
+                    }
                 }
-                bar(widgets)
-                ForEach(right) { item in
-                    Color.clear.frame(width: TTLayout.detachedStartGap)
-                    outerItem(item)
-                }
-            } else {
-                outerRow(left + right)
+                pieceView(piece, in: pieces)
             }
         }
-        .frame(width: catalog.barWidth, height: TTLayout.barHeight)
+        .frame(width: catalog.barWidth, height: m.barHeight)
+        .environment(\.lookMetrics, m)
         .foregroundStyle(BarInk())
         .onHover { inside in
             if catalog.pointerOverBar != inside { catalog.pointerOverBar = inside }
@@ -450,68 +463,44 @@ struct TabBarView: View {
         }
     }
 
-    /// 条外的一颗东西：开始圆 / 搜索圆 / 小工具
-    private enum OuterItem: Identifiable {
-        case start, search, widget(TaskbarWidget)
-
-        var id: String {
-            switch self {
-            case .start: return AppCatalog.startButtonID
-            case .search: return AppCatalog.webSearchButtonID
-            case .widget(let w): return w.hitID
+    /// 一块玻璃。单独一颗的元件自己垫玻璃，几个连在一起的（或有 App 按钮区的）共用一片
+    @ViewBuilder
+    private func pieceView(_ piece: LookPiece, in pieces: [LookPiece]) -> some View {
+        if !piece.hasApps, piece.kinds.count == 1 {
+            item(piece.kinds[0], ownGlass: true)
+        } else {
+            HStack(spacing: 0) {
+                ForEach(piece.kinds, id: \.self) { kind in
+                    if kind == .apps {
+                        scrollingBar(width: max(0, catalog.barWidth - m.fixedWidth(pieces)),
+                                     leadingInset: m.leadingWidth(pieces))
+                    } else {
+                        item(kind, ownGlass: false)
+                    }
+                }
             }
-        }
-    }
-
-    private func leftOuterItems(_ widgets: WidgetArrangement) -> [OuterItem] {
-        var items = widgets.beforeStart.map(OuterItem.widget)
-        if TTLayout.detachedStart { items.append(.start) }
-        items += widgets.afterStart.map(OuterItem.widget)
-        if TTLayout.detachedSearch { items.append(.search) }
-        items += widgets.beforeBar.map(OuterItem.widget)
-        return items
-    }
-
-    /// 一排条外的东西，两两之间留缝（首尾不留）
-    private func outerRow(_ items: [OuterItem]) -> some View {
-        ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-            if index > 0 { Color.clear.frame(width: TTLayout.detachedStartGap) }
-            outerItem(item)
+            .background(GlassBackdrop(style: m.look.glassStyle, cornerRadius: m.cornerRadius))
+            .clipShape(m.shape)
+            .contentShape(m.shape)
         }
     }
 
     @ViewBuilder
-    private func outerItem(_ item: OuterItem) -> some View {
-        switch item {
+    private func item(_ kind: LookItem.Kind, ownGlass: Bool) -> some View {
+        switch kind {
+        case .apps:
+            EmptyView()
         case .start:
-            StartButton(iconOnly: prefs.iconOnly,
-                        isOpen: catalog.startMenuOpen,
-                        animated: prefs.animationsEnabled,
-                        glassStyle: prefs.glassStyle)
+            StartButton(isOpen: catalog.startMenuOpen, ownGlass: ownGlass, animated: prefs.animationsEnabled)
         case .search:
-            detachedSearchButton
-        case .widget(let widget):
-            TaskbarWidgetItem(widget: widget, inBar: false, catalog: catalog, prefs: prefs)
+            searchButton(ownGlass: ownGlass)
+        default:
+            TaskbarWidgetItem(kind: kind, ownGlass: ownGlass, catalog: catalog, prefs: prefs)
         }
     }
 
-    /// 条本体：条内开头的小工具 + 滚动的标签 + 条内结尾的小工具，共用一块玻璃。
-    /// 宽度扣掉左右条外的东西和缝
-    private func bar(_ widgets: WidgetArrangement) -> some View {
-        let width = catalog.barWidth - TTLayout.leftOuterWidth(widgets) - TTLayout.rightOuterWidth(widgets)
-        return HStack(spacing: 0) {
-            ForEach(widgets.barLeading) { TaskbarWidgetItem(widget: $0, inBar: true, catalog: catalog, prefs: prefs) }
-            scrollingBar(width: max(0, width - TTLayout.innerWidth(widgets)),
-                         leadingInset: TTLayout.leftOuterWidth(widgets) + TTLayout.innerLeadingWidth(widgets))
-            ForEach(widgets.barTrailing) { TaskbarWidgetItem(widget: $0, inBar: true, catalog: catalog, prefs: prefs) }
-        }
-        .frame(width: width, height: TTLayout.barHeight)
-        .background(GlassBackdrop(style: prefs.glassStyle, cornerRadius: TTLayout.barCornerRadius))
-        .clipShape(RoundedRectangle(cornerRadius: TTLayout.barCornerRadius, style: .continuous))
-        .contentShape(RoundedRectangle(cornerRadius: TTLayout.barCornerRadius, style: .continuous))
-    }
-
-    /// - Parameter leadingInset: 滚动那段的左缘在窗口坐标里的 x（条外左边的东西 + 条内开头的小工具）
+    /// 滚动的 App 按钮区，宽度 = 整条扣掉其他元件和缝
+    /// - Parameter leadingInset: 滚动那段的左缘在窗口坐标里的 x
     private func scrollingBar(width: CGFloat, leadingInset: CGFloat) -> some View {
         ScrollViewReader { scroll in
             ScrollView(.horizontal, showsIndicators: false) {
@@ -524,12 +513,12 @@ struct TabBarView: View {
                       let tab = catalog.groups.lazy.flatMap(\.entries).first(where: { added.contains($0.id) })
                 else { return }
                 let visible = CGRect(x: leadingInset, y: 0,
-                                     width: width, height: TTLayout.barHeight).insetBy(dx: TTLayout.s(12), dy: 0)
+                                     width: width, height: m.barHeight).insetBy(dx: m.s(12), dy: 0)
                 if let frame = catalog.tabFrames[tab.id], visible.contains(frame) { return }
                 scroll.scrollTo(tab.id, anchor: .center)
             }
         }
-        .frame(width: width, height: TTLayout.barHeight)
+        .frame(width: width, height: m.barHeight)
         // 溢出时两端渐隐。顺序很关键：fade 打在滚动内容上并立刻
         // compositingGroup 合成一张图，**之后**才垫玻璃 background ——
         // destinationOut 只咬掉内容，玻璃完好；玻璃反过来垫在前面会被咬穿。
@@ -537,11 +526,11 @@ struct TabBarView: View {
             HStack(spacing: 0) {
                 LinearGradient(colors: [Color.black, .clear],
                                startPoint: .leading, endPoint: .trailing)
-                    .frame(width: TTLayout.s(22))
+                    .frame(width: m.s(22))
                 Spacer(minLength: 0)
                 LinearGradient(colors: [.clear, Color.black],
                                startPoint: .leading, endPoint: .trailing)
-                    .frame(width: TTLayout.s(22))
+                    .frame(width: m.s(22))
             }
             .opacity(overflowing ? 1 : 0)
             .blendMode(.destinationOut)
@@ -563,19 +552,19 @@ struct TabBarView: View {
         }
     }
 
-    /// 拆在条外的搜索按钮，同开始按钮一颗圆形玻璃（直径 = 条高），整颗圆都可点
-    private var detachedSearchButton: some View {
+    /// 搜索按钮：同开始按钮一颗圆形玻璃（直径 = 条高），整颗圆都可点
+    private func searchButton(ownGlass: Bool) -> some View {
         Button { catalog.host?.toggleWebSearch() } label: {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: TTLayout.font(prefs.iconOnly ? 21 : 16), weight: .semibold))
+                .font(.system(size: m.font(m.look.searchIconSize), weight: .semibold))
                 .foregroundStyle(.primary)
-                .frame(width: TTLayout.barHeight, height: TTLayout.barHeight)
+                .frame(width: m.barHeight, height: m.barHeight)
                 .background {
                     if hoveringWebSearch && catalog.pointerOverBar { GlassPill(kind: .hover) }
                 }
-                .background(GlassBackdrop(style: prefs.glassStyle, cornerRadius: TTLayout.barHeight / 2))
-                .clipShape(Circle())
-                .contentShape(Circle())
+                .background { if ownGlass { GlassBackdrop(style: m.look.glassStyle, cornerRadius: m.cornerRadius) } }
+                .clipShape(m.roundShape)
+                .contentShape(m.roundShape)
         }
         .buttonStyle(.plain)
         .onHover { hoveringWebSearch = $0 }
@@ -594,19 +583,17 @@ struct TabBarView: View {
         HStack(spacing: 0) {
             ForEach(Array(catalog.groups.enumerated()), id: \.element.id) { index, group in
                 if index > 0 {
-                    Color.clear.frame(width: TTLayout.s(prefs.groupGap))
+                    Color.clear.frame(width: m.s(m.look.apps.groupSpacing))
                 }
                 ForEach(Array(group.entries.enumerated()), id: \.element.id) { i, entry in
-                    // 只显示图标时图标自带留白，组内不另外留缝
-                    if i > 0, !prefs.iconOnly {
-                        Color.clear.frame(width: TTLayout.s(prefs.tabGap))
+                    if i > 0 {
+                        Color.clear.frame(width: m.s(m.look.apps.spacing))
                     }
                     let dragged = catalog.isDragging(entry.id)
                     AppTab(entry: entry,
                                isActive: isActive(entry),
                                needsAttention: catalog.attentionTabIDs.contains(entry.id),
                                animated: prefs.animationsEnabled,
-                               iconOnly: prefs.iconOnly,
                                // 拖动中指针扫过的标签不亮悬停底
                                barHovered: catalog.pointerOverBar && catalog.drag == nil,
                                dragging: dragged,
@@ -624,7 +611,7 @@ struct TabBarView: View {
                                    }
                                })
                     .id(entry.id)
-                    .padding(.horizontal, TTLayout.s(1))
+                    .padding(.horizontal, m.s(1))
                     // 被拖的跟手（不加动画），其它的让位 / 落位用弹簧滑过去
                     .offset(x: catalog.dragOffset(for: entry.id))
                     .zIndex(dragged ? 1 : 0)
@@ -635,7 +622,7 @@ struct TabBarView: View {
         }
         // 12pt：标签自身有 9pt 内边距，最右那个被高亮时底色会一直铺到标签边缘，
         // 8pt 的容器内边距看起来就"贴边"了；12pt 让左右留白在视觉上等宽。
-        .padding(.horizontal, TTLayout.s(12))
+        .padding(.horizontal, m.s(12))
         // 垫在标签底下；和标签量位置用的是同一个坐标系（下面命名），原点对得上
         .background(alignment: .topLeading) { pillLayer }
         .coordinateSpace(name: TabBarView.contentSpace)
@@ -645,11 +632,11 @@ struct TabBarView: View {
         // 实测内容宽度：比手算的字符宽度准，左右内边距才能真正对称
         .background(
             GeometryReader { geo in
-                Color.clear.preference(key: BarContentWidthKey.self, value: geo.size.width)
+                Color.clear.preference(key: BarContentWidthKey.self, value: .init(width: geo.size.width, metrics: m))
             }
         )
-        .onPreferenceChange(BarContentWidthKey.self) { width in
-            catalog.reportContentWidth(width)
+        .onPreferenceChange(BarContentWidthKey.self) { measured in
+            if let metrics = measured.metrics { catalog.reportContentWidth(measured.width, metrics: metrics) }
         }
     }
 
@@ -711,7 +698,7 @@ struct TabBarView: View {
         Text(catalog.host?.permissionSummary() ?? "")
 
         Button("設定…") { catalog.host?.openSettings() }
-        if prefs.showStartButton {
+        if prefs.look.contains(.start) {
             Button("開啟開始選單") { catalog.host?.toggleStartMenu() }
         }
 
@@ -722,7 +709,6 @@ struct TabBarView: View {
                 Text(edge.title).tag(edge)
             }
         }
-        Toggle("只顯示圖示", isOn: $prefs.iconOnly)
         Picker("工作列按鈕", selection: $prefs.taskbarGrouping) {
             ForEach(TaskbarGrouping.allCases) { mode in
                 Text(mode.title).tag(mode)

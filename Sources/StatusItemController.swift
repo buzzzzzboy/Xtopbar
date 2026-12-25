@@ -60,7 +60,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             title: prefs.barEnabled ? "隱藏懸浮條" : "顯示懸浮條",
             action: #selector(toggleBar))
 
-        if prefs.showStartButton {
+        if prefs.look.contains(.start) {
             add(to: menu, title: "開始選單", action: #selector(openStartMenu))
         }
         add(to: menu, title: "表情符號…", action: #selector(openEmojiPicker))
