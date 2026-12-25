@@ -108,8 +108,10 @@ final class TabBarController: TabBarHost {
     private var hostingView: FirstMouseHostingView<TabBarView>?
     private var cancellables = Set<AnyCancellable>()
     private var currentWidth: CGFloat = 0
+    /// 上一次排版时的长相，用来判断开着的开始菜单要不要收
+    private var laidOutLook = Preferences.shared.lookLibrary.current
 
-    private var hasBarItems: Bool { !catalog.pieces().isEmpty }
+    private var hasBarItems: Bool { catalog.hasContent }
     private var hasVisibleItems: Bool { hasBarItems || folder.hasApps }
 
     /// 面板高度 / 距菜单栏间隙随界面缩放联动（计算属性，长相变了下次 relayout 生效）
@@ -459,7 +461,8 @@ final class TabBarController: TabBarHost {
             .sink { [weak self] _ in self?.hidePreview() }
             .store(in: &cancellables)
 
-        // 换了一套长相，或改了现在这套：面板高度和位置都可能变，浮窗的位置作废，收起后重排。
+        // 换了一套长相，或改了现在这套：面板高度和位置都可能变，浮窗的位置作废，收起后重排
+        // （开始菜单看改了什么，见 `Look.closesStartMenu`）。
         // 名字、从哪个范本来的不影响画面，不算
         prefs.$lookLibrary
             .map { library -> Look in
@@ -472,8 +475,10 @@ final class TabBarController: TabBarHost {
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
                 guard let self else { return }
+                let look = self.prefs.lookLibrary.current
                 self.hidePreview()
-                self.startMenu.close(animated: false)
+                if look.closesStartMenu(from: self.laidOutLook) { self.startMenu.close(animated: false) }
+                self.laidOutLook = look
                 self.folder.close(animated: false)
                 self.folderWidget.close(animated: false)
                 self.currentWidth = 0

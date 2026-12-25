@@ -618,6 +618,12 @@ final class AppCatalog: ObservableObject {
 
     // MARK: - 元件
 
+    /// 条上有没有东西可画。每条每秒要问 60 次（见 `TabBarController.tick`），所以不走 `pieces()`：
+    /// 那边会量每个小工具的字
+    var hasContent: Bool {
+        !groups.isEmpty || Preferences.shared.look.items.contains { $0.kind != .apps && TaskbarWidgets.isVisible($0.kind) }
+    }
+
     /// 这条上此刻要画的一块块玻璃：看不见的、放不下的都滤掉了
     func pieces() -> [LookPiece] {
         let m = metrics

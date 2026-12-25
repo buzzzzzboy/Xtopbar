@@ -354,6 +354,15 @@ struct Look: Codable, Equatable, Identifiable {
 
     func options(for kind: LookItem.Kind) -> WidgetOptions { widgets[kind.rawValue] ?? widgetDefaults }
 
+    /// 从 `old` 变成现在这份时，开着的开始菜单要不要收：换了一套、或整条的样子变了才收。
+    /// 只动元件排列和小工具选项的不收 —— 在开始菜单里「放到工作列」、删资料夹，菜单不该自己关掉
+    func closesStartMenu(from old: Look) -> Bool {
+        var old = old
+        (old.name, old.template) = (name, template)
+        (old.items, old.widgets, old.widgetDefaults) = (items, widgets, widgetDefaults)
+        return self != old
+    }
+
     func contains(_ kind: LookItem.Kind) -> Bool { items.contains { $0.kind == kind } }
 
     /// 套上范本：只动高度、圆角、间距、App 按钮的样式（合并方式除外）、开始／搜索图标大小、小工具的精简与字级。

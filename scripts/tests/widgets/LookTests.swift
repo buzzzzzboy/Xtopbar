@@ -330,6 +330,17 @@ private func contentTests() {
           == "裡面有 2 個資料夾，無法復原。", "deleteWarningFoldersOnly")
     check(ContentSet(name: "空").deleteWarning == "裡面是空的，無法復原。", "deleteWarningEmpty")
 
+    // 开始菜单里就能把资料夹放上工作列、删资料夹：只动元件时开着的菜单要留着
+    var before = Look(); before.items.append(LookItem(kind: .folder(dir.id)))
+    var after = before; after.items.removeLast(); after.widgets["salary"] = WidgetOptions(compact: true)
+    check(!after.closesStartMenu(from: before) && !before.closesStartMenu(from: after), "itemChangeKeepsStartMenu")
+    var renamed = before; renamed.name = "別的名字"; renamed.template = nil
+    check(!renamed.closesStartMenu(from: before), "renameKeepsStartMenu")
+    var taller = before; taller.height = 60
+    var top = before; top.edge = .top
+    var other = before; other.id = UUID()
+    check(taller.closesStartMenu(from: before) && top.closesStartMenu(from: before) && other.closesStartMenu(from: before), "frameChangeClosesStartMenu")
+
     let json = #"{"name":"壞一半","dockPins":[{"bundleID":"a","path":"/a","name":"A"},{"bundleID":"b"}],"startOrder":3}"#
     let read = try? JSONDecoder().decode(ContentSet.self, from: Data(json.utf8))
     check(read?.name == "壞一半" && read?.dockPins.map(\.bundleID) == ["a"] && read?.startOrder == [], "contentDecodeKeepsGoodFields")

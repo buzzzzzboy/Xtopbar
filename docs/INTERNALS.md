@@ -462,7 +462,7 @@ Google Chrome          2              7
 | `./scripts/test-bar-frames.sh` | 排版基準：幾份舊設定畫出來，每個元件的位置要和 `scripts/tests/bar-frames/*.json` 完全相同。每份跑兩次，第二次先用別的長相畫好再換過來。要先 `./build.sh` |
 | `./scripts/test-look-storage.sh` | 存檔、換套、復原、資料夾小工具、預覽接起來的整合測試。要先 `./build.sh` |
 
-`test-bar-frames.sh` 不過時**不要直接重錄**：四份舊設定的基準是 v2.19.1 的實際畫面，重錄等於放棄「升級後樣子不變」。只有刻意改版面時才用 `--record <名稱>`。
+`test-bar-frames.sh` 不過時**不要直接重錄**：五份舊設定（`custom` 以外）的基準是 v2.19.1 的實際畫面，重錄等於放棄「升級後樣子不變」。只有刻意改版面時才用 `--record <名稱>`。
 
 ## 偏好與設定實作
 
@@ -536,7 +536,7 @@ XTOPBAR_UPDATE_FEED=http://127.0.0.1:18777/feed.json \
 啟動引數：
 
 ```bash
-open Xtopbar.app --args --defaults-suite xtopbar.dev  # 整份設定換到另一個域，不碰真正的設定；開發、測試一律帶著它
+open Xtopbar.app --args --defaults-suite xtopbar.dev  # 整份設定換到另一個域，不碰真正的設定（設定視窗的大小位置由系統記，不算）；開發、測試一律帶著它
 open Xtopbar.app --args --settings      # 直接拉起設定視窗
 Xtopbar.app/Contents/MacOS/Xtopbar --defaults-suite xtopbar.dev --dump-bar-frames /tmp/bar.json  # 示範內容排一次，寫出每個元件的位置就結束
 open Xtopbar.app --args --test-login    # 跑一遍 SMAppService 註冊/取消註冊並記錄結果

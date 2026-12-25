@@ -77,6 +77,8 @@ struct LookSettingsPage: View {
             .toggleStyle(.switch)
         }
         .onAppear(perform: watchUndoKeys)
+        // 滑杆、开关不会把焦点从月薪那种栏位抢走：改了长相就放开，接着按 ⌘Z 才是复原刚改的长相
+        .onChange(of: prefs.lookHistory) { settings.endTextEditing() }
         .onDisappear {
             if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
             keyMonitor = nil

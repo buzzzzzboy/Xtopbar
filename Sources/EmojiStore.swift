@@ -117,7 +117,7 @@ final class EmojiStore: ObservableObject {
         var last: Date
     }
 
-    private let d = UserDefaults.standard
+    private let d = Preferences.store
     private enum Keys {
         static let tone = "emojiSkinTone"
         static let pins = "emojiPins"

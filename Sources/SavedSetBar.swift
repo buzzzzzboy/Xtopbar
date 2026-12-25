@@ -21,7 +21,8 @@ struct SavedSetBar<Add: View, Extra: View>: View {
     @ViewBuilder let extra: (UUID) -> Extra
 
     @State private var draft = ""
-    @FocusState private var focused: Bool
+    /// 正在打字的那套。记 id 不记 Bool：直接换成改另一套的名字时，前一格的收尾才不会算到新的那格
+    @FocusState private var focused: UUID?
     @State private var clickMonitor: Any?
 
     var body: some View {
@@ -41,14 +42,18 @@ struct SavedSetBar<Add: View, Extra: View>: View {
             }
             .padding(.vertical, 2)
         }
-        .onChange(of: renaming, initial: true) { _, id in
-            guard let id, let entry = entries.first(where: { $0.id == id }) else { return }
+        .onChange(of: renaming, initial: true) { was, id in
+            // 改到一半又去改另一套（右键 → 重新命名、复制）：打了的先存
+            if let was, let id, was != id { rename(was, draft) }
+            guard let id, let entry = entries.first(where: { $0.id == id }) else { return stopWatchingClicks() }
+            watchClicks()
             draft = entry.name
             // 栏位下一轮才出现，出现了才抓得住焦点
-            DispatchQueue.main.async { focused = true }
+            DispatchQueue.main.async { focused = id }
         }
+        .onDisappear(perform: stopWatchingClicks)
         .onChange(of: focused) { was, now in
-            if was, !now { finish(save: true) }
+            if let was, now != was { finish(was, save: true) }
         }
     }
 
@@ -78,23 +83,19 @@ struct SavedSetBar<Add: View, Extra: View>: View {
     private func field(_ entry: Entry) -> some View {
         TextField("名稱", text: $draft)
             .textFieldStyle(.plain)
-            .focused($focused)
+            .focused($focused, equals: entry.id)
             .frame(width: 120)
             .padding(.horizontal, 12)
             .padding(.vertical, 5)
             .background(Capsule().strokeBorder(Color.accentColor, lineWidth: 1.5))
-            .onSubmit { finish(save: true) }
-            .onExitCommand { finish(save: false) }
-            .onAppear(perform: watchClicks)
+            .onSubmit { finish(entry.id, save: true) }
+            .onExitCommand { finish(entry.id, save: false) }
             // 改到一半切到别页也算改完
-            .onDisappear {
-                if let clickMonitor { NSEvent.removeMonitor(clickMonitor) }
-                clickMonitor = nil
-                finish(save: true)
-            }
+            .onDisappear { finish(entry.id, save: true) }
     }
 
-    /// 点栏位外面 = 改完（同 Finder 改档名）。按钮、滑杆和空白处都不会自己把焦点抢走，要另外看
+    /// 点栏位外面 = 改完（同 Finder 改档名）。按钮、滑杆和空白处都不会自己把焦点抢走，要另外看。
+    /// 整排共用一个：直接换成改另一套时，新的那格出现得比旧的收掉还早
     private func watchClicks() {
         guard clickMonitor == nil else { return }
         clickMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { event in
@@ -102,15 +103,23 @@ struct SavedSetBar<Add: View, Extra: View>: View {
             MainActor.assumeIsolated {
                 guard let editor = NSApp.window(withWindowNumber: number)?.firstResponder as? NSTextView,
                       editor.convert(editor.bounds, to: nil).insetBy(dx: -12, dy: -5).contains(point)
-                else { return finish(save: true) }
+                else {
+                    if let renaming { finish(renaming, save: true) }
+                    return
+                }
             }
             return event
         }
     }
 
+    private func stopWatchingClicks() {
+        if let clickMonitor { NSEvent.removeMonitor(clickMonitor) }
+        clickMonitor = nil
+    }
+
     /// 空白的名字不算数，维持原来的
-    private func finish(save: Bool) {
-        guard let id = renaming else { return }
+    private func finish(_ id: UUID, save: Bool) {
+        guard renaming == id else { return }
         renaming = nil
         if save { rename(id, draft) }
     }

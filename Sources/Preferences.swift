@@ -139,7 +139,9 @@ final class Preferences: ObservableObject {
         guard let i = args.firstIndex(of: "--defaults-suite"), args.indices.contains(i + 1) else { return nil }
         return args[i + 1]
     }()
-    private let d = suiteName.flatMap { UserDefaults(suiteName: $0) } ?? .standard
+    /// 整个 App 的 UserDefaults 都从这里拿，`--defaults-suite` 才换得干净
+    static let store = suiteName.flatMap { UserDefaults(suiteName: $0) } ?? .standard
+    private let d = store
 
     /// 鼠标离开后多久隐藏。0 = 常驻不隐藏。
     @Published var hideDelay: Double = 0.2 {

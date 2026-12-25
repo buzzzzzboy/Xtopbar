@@ -105,7 +105,7 @@ struct LookLibrary: Equatable {
 }
 
 /// 复原 / 重做。记的是整份清单加上现在选哪一套，所以删除、改名、换长相都能复原，也不会改错套
-struct LookHistory {
+struct LookHistory: Equatable {
     private var past: [LookLibrary] = []
     private var future: [LookLibrary] = []
     private static let limit = 50

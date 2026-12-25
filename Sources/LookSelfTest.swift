@@ -123,6 +123,22 @@ enum LookSelfTest {
         check(foldersAtSwitch.count == 2, "removingCurrentIsSwitch")
         watch.cancel()
 
+        // 条上有没有东西：每秒问 60 次，要和画出来的一致，而且不能每次都去量小工具的字
+        let folderNow = StartFolder(id: UUID(), name: "很長很長的資料夾名稱會頂到上限", apps: [])
+        prefs.startFolders = [folderNow]
+        let empty = AppCatalog()
+        var agrees = true
+        for kinds: [LookItem.Kind] in [[.apps], [.apps, .folder(elsewhere.id)], [.start, .apps], [.apps, .clock],
+                                       [.apps, .nowPlaying], [.apps, .folder(folderNow.id)], [.apps, .salary, .folder(folderNow.id)]] {
+            prefs.editLook { $0.items = kinds.map { LookItem(kind: $0) } }
+            for catalog in [empty, bar] where catalog.hasContent == catalog.pieces().isEmpty { agrees = false }
+        }
+        check(agrees, "hasContentMatchesPieces")
+        let started = ProcessInfo.processInfo.systemUptime
+        for _ in 0..<2000 { _ = empty.hasContent }
+        let each = (ProcessInfo.processInfo.systemUptime - started) / 2000 * 1_000_000
+        check(each < 10, "hasContentIsCheap（\(String(format: "%.1f", each)) µs）")
+
         // 纯色材质：执行中换深浅色，底色跟着换，不然会变成黑字配黑底
         let backdrop = BackdropView()
         backdrop.apply(style: .solid, radius: 8)

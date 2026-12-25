@@ -20,6 +20,11 @@ final class SettingsWindowController: ObservableObject {
 
     var screen: NSScreen? { window?.screen }
 
+    /// 设定窗口里正在打字的栏位放开焦点（打的字照样算数）
+    func endTextEditing() {
+        if let window, window.firstResponder is NSText { window.makeFirstResponder(nil) }
+    }
+
     func owns(_ window: NSWindow) -> Bool { window === self.window }
 
     func show() {
@@ -977,7 +982,7 @@ private struct HotKeyRecorder: View {
     }
 }
 
-/// 薪水累积器的设定（在「工作列小工具」清单里加了它才出现）：月薪、币别、上下班、午休、上班日、小数位数
+/// 薪水累积器的设定（工作列上放了它，长相页选取时出现）：月薪、币别、上下班、午休、上班日、小数位数
 struct SalarySettings: View {
     @ObservedObject var prefs: Preferences
     @State private var expanded = true
