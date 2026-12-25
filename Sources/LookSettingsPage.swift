@@ -152,13 +152,19 @@ struct LookSettingsPage: View {
     private func watchUndoKeys() {
         guard keyMonitor == nil else { return }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
-            guard event.charactersIgnoringModifiers?.lowercased() == "z", flags == .command || flags == [.command, .shift]
-            else { return event }
+            guard let redo = Self.undoKey(event) else { return event }
             let number = event.windowNumber
-            let handled = MainActor.assumeIsolated { Self.undo(redo: flags.contains(.shift), inWindow: number) }
+            let handled = MainActor.assumeIsolated { Self.undo(redo: redo, inWindow: number) }
             return handled ? nil : event
         }
+    }
+
+    /// ⌘Z → false，⇧⌘Z → true（重做），其他按键 → nil
+    nonisolated static func undoKey(_ event: NSEvent) -> Bool? {
+        let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        // 不看 `charactersIgnoringModifiers`：输入法是注音时那里是「ㄈ」
+        guard event.characters?.lowercased() == "z", flags == .command || flags == [.command, .shift] else { return nil }
+        return flags.contains(.shift)
     }
 
     /// - Returns: false = 不是设定窗口的按键，照常往下传

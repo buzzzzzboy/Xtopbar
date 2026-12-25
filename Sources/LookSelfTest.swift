@@ -123,6 +123,16 @@ enum LookSelfTest {
         check(foldersAtSwitch.count == 2, "removingCurrentIsSwitch")
         watch.cancel()
 
+        // ⌘Z：注音这类输入法开着时，同一颗键不带修饰键读到的是「ㄈ」
+        func undoKey(_ characters: String, plain: String, _ flags: NSEvent.ModifierFlags) -> Bool? {
+            LookSettingsPage.undoKey(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0,
+                                                      context: nil, characters: characters, charactersIgnoringModifiers: plain,
+                                                      isARepeat: false, keyCode: 6)!)
+        }
+        check(undoKey("z", plain: "z", .command) == false && undoKey("Z", plain: "Z", [.command, .shift]) == true
+              && undoKey("z", plain: "z", []) == nil && undoKey("Ω", plain: "z", [.command, .option]) == nil, "undoKeys")
+        check(undoKey("z", plain: "ㄈ", .command) == false && undoKey("z", plain: "ㄈ", [.command, .shift]) == true, "undoKeysWithZhuyin")
+
         // 条上有没有东西：每秒问 60 次，要和画出来的一致，而且不能每次都去量小工具的字
         let folderNow = StartFolder(id: UUID(), name: "很長很長的資料夾名稱會頂到上限", apps: [])
         prefs.startFolders = [folderNow]
