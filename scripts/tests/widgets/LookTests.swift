@@ -5,6 +5,21 @@ import CoreGraphics
 
 func runLookTests() {
     lookModelTests()
+    lookLayoutTests()
+}
+
+/// `row("start apps +clock")`：`+` = 和左边连成一块；`text` 反过来印
+private func row(_ s: String) -> [LookItem] {
+    s.split(separator: " ").map { part in
+        let joined = part.hasPrefix("+")
+        return LookItem(kind: LookItem.Kind(rawValue: String(joined ? part.dropFirst() : part))!, joinsPrevious: joined)
+    }
+}
+private func text(_ items: [LookItem]) -> String {
+    items.map { ($0.joinsPrevious ? "+" : "") + $0.kind.rawValue }.joined(separator: " ")
+}
+private func show(_ pieces: [LookPiece]) -> String {
+    pieces.map { $0.kinds.map(\.rawValue).joined(separator: " ") }.joined(separator: " | ")
 }
 
 // MARK: - 长相的资料模型
@@ -62,4 +77,49 @@ private func lookModelTests() {
     mine.items.append(LookItem(kind: folder, joinsPrevious: true))
     check((try? JSONDecoder().decode(Look.self, from: JSONEncoder().encode(mine))) == mine, "lookRoundTrip")
     check(LookItem.Kind(rawValue: folder.rawValue) == folder && folder.isWidget && !LookItem.Kind.search.isWidget, "kindRawValue")
+}
+
+// MARK: - 分块与排列
+
+private func lookLayoutTests() {
+    let all: (LookItem.Kind) -> Bool = { _ in true }
+    func pieces(_ s: String, hide: Set<LookItem.Kind> = [], tabs: Bool = true) -> [LookPiece] {
+        LookLayout.pieces(row(s), isVisible: { !hide.contains($0) }, hasTabs: tabs)
+    }
+    check(show(pieces("start search apps +systemStats nowPlaying")) == "start | search | apps systemStats | nowPlaying", "piecesJoin")
+    check(pieces("start apps +systemStats").map(\.hasApps) == [false, true], "piecesKnowApps")
+    check(show(pieces("start nowPlaying +clock apps", hide: [.nowPlaying])) == "start | clock | apps", "hiddenHeadDoesNotMergeNeighbours")
+    check(show(pieces("start +nowPlaying +clock apps", hide: [.nowPlaying])) == "start clock | apps", "hiddenMiddleKeepsPiece")
+    check(show(pieces("start +apps +clock nowPlaying", tabs: false)) == "start | clock | nowPlaying", "noTabsSplitsAppPiece")
+
+    check(LookLayout.handleSide(pieces("start apps")) == .left && LookLayout.handleSide(pieces("apps clock")) == .right
+          && LookLayout.handleSide(pieces("apps")) == nil
+          && LookLayout.handleSide(pieces("start apps", tabs: false)) == nil, "handleSide")
+
+    let w: (LookItem.Kind) -> CGFloat = { $0 == .start || $0 == .search ? 42 : ($0 == .apps ? 0 : 100) }
+    check(LookLayout.fixedWidth(pieces("start search apps +systemStats nowPlaying"), gap: 10, width: w) == 314, "fixedWidth")
+    func drop(_ max: CGFloat) -> Set<LookItem.Kind> {
+        LookLayout.dropped(row("start search apps clock salary nowPlaying"), isVisible: all, hasTabs: true,
+                           gap: 10, minTabs: 56, maxWidth: max, width: w)
+    }
+    check(drop(490).isEmpty && drop(489) == [.nowPlaying], "fittingDropsRightmostFirst")
+    check(drop(50) == [.clock, .salary, .nowPlaying], "fittingNeverDropsStartSearchApps")
+    // 看不见的不算宽度，也不会被「收起」
+    check(LookLayout.dropped(row("apps clock salary"), isVisible: { $0 != .salary }, hasTabs: true, gap: 10,
+                             minTabs: 56, maxWidth: 170, width: w).isEmpty, "fittingIgnoresHidden")
+
+    check(text(LookEditing.move(.search, to: 0, in: row("start search apps"))) == "search start apps", "moveToFront")
+    check(text(LookEditing.move(.clock, to: 2, in: row("start apps +salary clock"))) == "start apps +clock +salary", "moveIntoPieceJoins")
+    check(text(LookEditing.move(.apps, to: 0, in: row("start apps +salary"))) == "apps start salary", "moveHeadLeavesNewHead")
+    check(text(LookEditing.move(.clock, to: 1, in: row("start apps clock"))) == "start clock apps", "moveBetweenPiecesStaysAlone")
+    check(text(LookEditing.move(.clock, to: 9, in: row("start clock apps"))) == "start apps clock", "moveClampsIndex")
+    check(text(LookEditing.move(.salary, to: 1, in: row("apps +salary clock"))) == "apps +salary clock", "moveToSamePlaceKeepsJoin")
+    check(text(LookEditing.remove(.clock, from: row("apps +clock +salary"))) == "apps +salary", "removeMiddle")
+    check(text(LookEditing.remove(.clock, from: row("apps clock +salary"))) == "apps salary", "removeHeadLeavesNewHead")
+    check(text(LookEditing.remove(.apps, from: row("start apps"))) == "start apps", "appsCannotBeRemoved")
+    check(text(LookEditing.add(.clock, to: row("apps clock"))) == "apps clock", "addRejectsDuplicate")
+    check(text(LookEditing.add(.salary, to: row("apps clock"))) == "apps clock salary", "addGoesLast")
+    check(text(LookEditing.setJoined(.start, true, in: row("start apps"))) == "start apps", "firstCannotJoin")
+    check(text(LookEditing.setJoined(.apps, true, in: row("start apps"))) == "start +apps", "setJoined")
+    check(LookEditing.dropIndex(x: 55, otherCenters: [20, 50, 90]) == 2, "dropIndex")
 }
