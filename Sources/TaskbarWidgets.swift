@@ -3,45 +3,6 @@ import CoreGraphics
 
 /// 工作列小工具（正在播放 / CPU 与内存 / 开始菜单文件夹）的纯逻辑：模型、槽位排列、估宽、清单编辑。
 /// 不碰 AppKit，`scripts/test-widgets.sh` 独立编译跑回归。
-///
-/// 槽位是固定的六个（见设计文档）：
-/// `[1] (开始) [2] (搜索) [3] ┃把手┃ [ [4] 标签… [5] ] [6]`
-enum TaskbarWidgetSlot: String, Codable, CaseIterable, Identifiable {
-    case beforeStart, afterStart, beforeBar, barLeading, barTrailing, afterBar
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .beforeStart: return "開始按鈕左邊"
-        case .afterStart:  return "開始與搜尋之間"
-        case .beforeBar:   return "搜尋右邊"
-        case .barLeading:  return "工作列開頭"
-        case .barTrailing: return "工作列結尾"
-        case .afterBar:    return "工作列右邊"
-        }
-    }
-}
-
-struct TaskbarWidget: Codable, Identifiable, Equatable {
-    enum Kind: Codable, Equatable {
-        case nowPlaying, systemStats
-        /// 薪水累积器（设定在 `Preferences.salary`）
-        case salary
-        /// 指向开始菜单的 `StartFolder.id`
-        case folder(UUID)
-    }
-
-    var id = UUID()
-    var kind: Kind
-    var slot: TaskbarWidgetSlot
-
-    /// 窗口层命中测试的保留 id（同 `AppCatalog.startButtonID`）
-    var hitID: String { "__widget__\(id.uuidString)" }
-    /// 正在播放两端的上一首 / 下一首
-    var prevHitID: String { hitID + "__prev" }
-    var nextHitID: String { hitID + "__next" }
-}
 
 /// 每个槽里实际要画的小工具（已滤掉看不见的），槽内按偏好里的先后
 struct WidgetArrangement: Equatable {

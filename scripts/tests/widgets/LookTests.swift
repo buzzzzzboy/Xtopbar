@@ -8,6 +8,8 @@ func runLookTests() {
     lookLayoutTests()
     lookMetricsTests()
     clockTests()
+    lookLibraryTests()
+    lookMigrationTests()
 }
 
 /// `row("start apps +clock")`：`+` = 和左边连成一块；`text` 反过来印
@@ -182,4 +184,97 @@ private func clockTests() {
     check(ClockText.nextMinute(after: day.addingTimeInterval(40)).timeIntervalSince(day) == 100, "clockNextMinuteOnTheDot")
     check(ClockText.widthSamples(showDate: true, showWeekday: true, locale: gb).count == 14
           && Set(ClockText.widthSamples(showDate: true, showWeekday: true, locale: gb)).count == 14, "clockSamples")
+}
+
+// MARK: - 多套长相
+
+private func lookLibraryTests() {
+    var lib = LookLibrary(looks: [], currentID: nil)
+    check(lib.looks.count == 1 && lib.current.template == .plain, "emptyFallsBackToPlain")
+    let first = lib.currentID
+    check(LookLibrary(looks: lib.looks, currentID: UUID()).currentID == first, "unknownCurrentFallsBackToFirst")
+    // 存档被改坏、两套同一个 id：后面那套换一个新的，不能两套一起被选到、一起被改
+    let twins = LookLibrary(looks: [plain, plain], currentID: plain.id)
+    check(twins.looks.count == 2 && twins.looks[0].id == plain.id && twins.looks[1].id != plain.id, "duplicateIDsAreSeparated")
+
+    lib.duplicate(first)
+    check(lib.looks.map(\.name) == ["平常", "平常 2"] && lib.currentID == lib.looks[1].id && lib.looks[0].id != lib.looks[1].id, "duplicate")
+    var names = lib; names.duplicate(names.currentID)
+    check(names.current.name == "平常 3", "duplicateOfDuplicateCountsOn")
+    lib.update { $0.items = LookEditing.add(.clock, to: $0.items) }
+    lib.add(.largeIcons)
+    check(lib.current.name == "大圖示" && lib.current.contains(.clock) && lib.current.height == 58
+          && lib.current.template == .largeIcons, "addFromTemplateKeepsItems")
+    check(!lib.looks[0].contains(.clock), "looksAreIndependent")
+    var again = lib; again.add(.largeIcons)
+    check(again.current.name == "大圖示 2", "addNumbersRepeatedNames")
+    lib.remove(lib.currentID)
+    check(lib.current.name == "平常 2", "removeCurrentSelectsLeft")
+    var firstGone = lib; firstGone.select(first); firstGone.remove(first)
+    check(firstGone.current.name == "平常 2", "removeFirstSelectsRight")
+    firstGone.remove(firstGone.currentID)
+    check(firstGone.looks.count == 1, "lastLookStays")
+    var other = lib; other.remove(first)
+    check(other.currentID == lib.currentID, "removeOtherKeepsCurrent")
+    var renamed = lib; renamed.rename(first, "  "); renamed.rename(lib.currentID, " 工作 ")
+    check(renamed.looks.map(\.name) == ["平常", "工作"], "rename")
+    var reset = lib; reset.update { $0.height = 60 }; reset.reset(reset.currentID)
+    check(reset.current.height == 42 && reset.current.contains(.clock), "resetKeepsItems")
+
+    // liveCommitGoesToItsOwnLook：拖到一半换了套，写回的是原本那套
+    var live = lib.current; live.height = 60
+    lib.select(first); lib.replace(live)
+    check(lib.current.height == 42 && lib.looks[1].height == 60, "liveCommitGoesToItsOwnLook")
+    // 拖到一半那套被删了：不会跑回来
+    var deleted = lib; deleted.remove(live.id); deleted.replace(live)
+    check(deleted.looks.map(\.id) == [first], "liveCommitOfDeletedLookIsDropped")
+
+    var h = LookHistory(); let before = lib
+    h.record(before); lib.update { $0.gap = 20 }
+    let after = lib
+    lib = h.undo(from: lib)!
+    check(lib == before && h.canRedo && !h.canUndo && h.redo(from: lib) == after, "undoRedo")
+    h.record(before)
+    check(!h.canRedo && h.undo(from: after) == before, "newStepClearsRedo")
+    h.clear()
+    check(!h.canUndo && !h.canRedo && h.undo(from: lib) == nil && h.redo(from: lib) == nil, "clearHistory")
+    for i in 0..<60 { var step = before; step.update { $0.gap = 4 + Double(i) / 10 }; h.record(step) }
+    var steps = 0; while h.undo(from: before) != nil { steps += 1 }
+    check(steps == 50, "historyKeepsFiftySteps")
+
+    // undoResultCanBePruned：复原叫回来的资料夹小工具，资料夹已经没了就清掉
+    let gone = UUID()
+    var withFolder = lib
+    withFolder.update { $0.items = LookEditing.add(.folder(gone), to: $0.items); $0.widgets["folder:\(gone)"] = WidgetOptions() }
+    var kept = withFolder; kept.pruneFolders(existing: [gone])
+    check(kept == withFolder, "pruneKeepsExistingFolders")
+    withFolder.pruneFolders(existing: [])
+    check(!withFolder.current.contains(.folder(gone)) && withFolder.current.widgets.isEmpty, "undoResultCanBePruned")
+    // 被清掉的是一块的第一个时，后面的不能黏到前一块
+    var joined = lib; joined.update { $0.items = row("start folder:\(gone) +clock apps") }
+    joined.pruneFolders(existing: [])
+    check(text(joined.current.items) == "start clock apps", "pruneRespectsPieces")
+}
+
+// MARK: - 旧设定搬迁
+
+private func lookMigrationTests() {
+    let a = UUID(), b = UUID(), c = UUID()
+    var old = LegacyLook(edge: .top, scale: 1.1, glassStyle: .frosted, idleOpacity: 0.7, grouping: .never, iconOnly: false,
+                         showStart: true, showSearch: true, widgets: [
+        TaskbarWidget(kind: .folder(c), slot: .afterBar), TaskbarWidget(kind: .nowPlaying, slot: .beforeStart),
+        TaskbarWidget(kind: .salary, slot: .afterStart), TaskbarWidget(kind: .systemStats, slot: .beforeBar),
+        TaskbarWidget(kind: .folder(a), slot: .barLeading), TaskbarWidget(kind: .folder(b), slot: .barTrailing)])
+    let m = LookMigration.library(from: old)
+    check(text(m.current.items) == "nowPlaying start salary search systemStats folder:\(a) +apps +folder:\(b) folder:\(c)", "migrateSlots")
+    check(m.looks.map(\.name) == ["平常", "精簡", "大圖示"] && m.current.name == "平常" && m.current.template == .plain, "migrateNames")
+    check(m.looks.allSatisfy { $0.items == m.current.items && $0.edge == .top && $0.scale == 1.1 && $0.glassStyle == .frosted
+          && $0.idleOpacity == 0.7 && $0.apps.grouping == .never }, "migrateSharesArrangement")
+    check(Set(m.looks.map(\.id)).count == 3 && m.looks[1].height == 34 && m.looks[2].height == 58, "migrateTemplates")
+    // 同一个槽里有好几个：照原本的先后，条内开头那几个和 App 按钮连成一块
+    old.widgets = [TaskbarWidget(kind: .salary, slot: .barLeading), TaskbarWidget(kind: .systemStats, slot: .barLeading)]
+    check(text(LookMigration.library(from: old).current.items) == "start search salary +systemStats +apps", "migrateLeadingOrder")
+    old.iconOnly = true; old.showStart = false; old.showSearch = false; old.widgets = []
+    let i = LookMigration.library(from: old).current
+    check(text(i.items) == "apps" && i.name == "平常" && i.template == .largeIcons && i.height == 58, "migrateIconOnly")
 }
