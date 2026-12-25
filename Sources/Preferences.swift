@@ -51,19 +51,6 @@ enum StartMenuSort: String, CaseIterable, Identifiable {
     }
 }
 
-/// 一个被固定的 App（任务栏 / 开始菜单各一份列表）。
-///
-/// 存路径是为了 App 没在运行时也能画图标、能启动；
-/// 存名字是为了 App 被删掉之后设置里还能认出它是谁。
-struct PinnedApp: Codable, Equatable, Identifiable {
-    let bundleID: String
-    let path: String
-    let name: String
-
-    var id: String { bundleID }
-    var url: URL { URL(fileURLWithPath: path) }
-}
-
 /// 开始菜单索引额外扫描的目录（设置「Apps」→「App 來源」里加的）。
 /// 内建的那几个目录（见 `AppLibrary.defaultRoots`）不在这里，总是会扫
 struct AppSource: Codable, Equatable, Identifiable {
@@ -72,13 +59,6 @@ struct AppSource: Codable, Equatable, Identifiable {
     var enabled = true
 
     var url: URL { URL(fileURLWithPath: path) }
-}
-
-/// 开始菜单里的一个文件夹：自己起名、自己往里放 App，和「已固定」各管各的
-struct StartFolder: Codable, Equatable, Identifiable {
-    var id = UUID()
-    var name: String
-    var apps: [PinnedApp] = []
 }
 
 /// 全局偏好：集中管理 UserDefaults 读写，视图与控制器都订阅它。

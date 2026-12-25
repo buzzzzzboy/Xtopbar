@@ -10,6 +10,7 @@ func runLookTests() {
     clockTests()
     lookLibraryTests()
     lookMigrationTests()
+    contentTests()
 }
 
 /// `row("start apps +clock")`：`+` = 和左边连成一块；`text` 反过来印
@@ -277,4 +278,40 @@ private func lookMigrationTests() {
     old.iconOnly = true; old.showStart = false; old.showSearch = false; old.widgets = []
     let i = LookMigration.library(from: old).current
     check(text(i.items) == "apps" && i.name == "平常" && i.template == .largeIcons && i.height == 58, "migrateIconOnly")
+}
+
+// MARK: - 多套内容
+
+private func contentTests() {
+    let dir = StartFolder(name: "工具")
+    let mail = PinnedApp(bundleID: "com.apple.mail", path: "/System/Applications/Mail.app", name: "郵件")
+    let now = ContentSet(name: "平常", dockPins: [mail], startFolders: [dir])
+    var cl = ContentLibrary(sets: [], currentID: nil, working: now)
+    check(cl.sets.count == 1 && cl.current.dockPins == [mail] && cl.current.name == "平常", "contentFirstLaunch")
+    let home = cl.currentID
+    cl.duplicate(home)
+    check(cl.current.name == "平常 2" && cl.current.startFolders[0].id == dir.id && cl.currentID != home, "duplicateKeepsFolderID")
+    cl.updateCurrent { $0.dockPins = []; $0.startFolders = [] }
+    cl.select(home)
+    check(cl.current.dockPins == [mail] && cl.current.startFolders == [dir], "editsAfterSwitchStayInTheirSet")
+    check(cl.folderIDs == [dir.id], "folderStillReferenced")
+    var more = cl; more.addEmpty()
+    check(more.current.name == "新內容" && more.current.dockPins.isEmpty && more.sets.count == 3, "addEmptyContent")
+    more.rename(more.currentID, " 下班 "); more.rename(home, "")
+    check(more.current.name == "下班" && more.sets[0].name == "平常", "renameContent")
+    cl.remove(home)
+    check(cl.folderIDs.isEmpty && cl.sets.count == 1 && cl.currentID == cl.sets[0].id, "removingSetDropsItsFolders")
+    cl.remove(cl.currentID)
+    check(cl.sets.count == 1, "lastContentStays")
+
+    // 降版期间用旧版改过固定项：再升版时以旧 key 为准，其他套不动
+    var edited = now; edited.id = UUID(); edited.name = "別的"; edited.dockPins = []
+    let back = ContentLibrary(sets: [now, ContentSet(name: "下班", dockPins: [mail])], currentID: now.id, working: edited)
+    check(back.current.dockPins.isEmpty && back.current.name == "平常" && back.currentID == now.id
+          && back.sets[1].dockPins == [mail], "workingCopyWins")
+
+    let json = #"{"name":"壞一半","dockPins":[{"bundleID":"a","path":"/a","name":"A"},{"bundleID":"b"}],"startOrder":3}"#
+    let read = try? JSONDecoder().decode(ContentSet.self, from: Data(json.utf8))
+    check(read?.name == "壞一半" && read?.dockPins.map(\.bundleID) == ["a"] && read?.startOrder == [], "contentDecodeKeepsGoodFields")
+    check((try? JSONDecoder().decode(ContentSet.self, from: JSONEncoder().encode(now))) == now, "contentRoundTrip")
 }
