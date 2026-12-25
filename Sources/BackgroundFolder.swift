@@ -281,7 +281,7 @@ struct BackgroundFolderChip: View {
     @ObservedObject var catalog: AppCatalog
     @ObservedObject var prefs: Preferences
     @ObservedObject var state: BackgroundFolderController.State
-    @ObservedObject var liveScale = LiveScale.shared
+    @ObservedObject var liveLook = LiveLook.shared
 
     @State private var hovering = false
 
@@ -290,11 +290,14 @@ struct BackgroundFolderChip: View {
     var body: some View {
         let side = TTLayout.barHeight
         // 四个迷你图标围成的方块：小一点，留出四周的玻璃边
-        let tile = side * (prefs.iconOnly ? 0.62 : 0.6)
+        let m = LookMetrics.current
+        let tile = side * (m.look.apps.showNames ? 0.6 : 0.62)
         let mini = (tile - TTLayout.s(2)) / 2
+        let ink = m.look.inkColor?.color ?? Color.primary
         ZStack {
-            RoundedRectangle(cornerRadius: TTLayout.s(9), style: .continuous)
-                .fill(Color.primary.opacity(state.open ? 0.18 : (hovering ? 0.10 : 0)))
+            // 圆角跟着小方块自己的收，但不超过现在的 9
+            RoundedRectangle(cornerRadius: min(TTLayout.s(9), m.cornerRadius), style: .continuous)
+                .fill(ink.opacity(state.open ? 0.18 : (hovering ? 0.10 : 0)))
                 .padding(TTLayout.s(4))
             LazyVGrid(columns: [GridItem(.fixed(mini), spacing: TTLayout.s(2)),
                                 GridItem(.fixed(mini), spacing: TTLayout.s(2))],
@@ -309,7 +312,7 @@ struct BackgroundFolderChip: View {
                 if apps.count > 4 {
                     Text("+\(apps.count - 3)")
                         .font(.system(size: mini * 0.62, weight: .semibold).monospacedDigit())
-                        .foregroundStyle(Color.primary.opacity(0.7))
+                        .foregroundStyle(ink.opacity(0.7))
                         .lineLimit(1)
                         .minimumScaleFactor(0.5)
                         .frame(width: mini, height: mini)
@@ -319,8 +322,8 @@ struct BackgroundFolderChip: View {
             .scaleEffect(hovering && !state.open ? 1.08 : 1)
         }
         .frame(width: side, height: side)
-        .background(GlassBackdrop(style: prefs.glassStyle, cornerRadius: TTLayout.barCornerRadius))
-        .clipShape(RoundedRectangle(cornerRadius: TTLayout.barCornerRadius, style: .continuous))
+        .background(m.backdrop)
+        .clipShape(m.shape)
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .animation(prefs.animationsEnabled ? .easeOut(duration: 0.11) : nil, value: hovering)

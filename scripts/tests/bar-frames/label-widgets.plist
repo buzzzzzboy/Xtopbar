@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>dockEdge</key>
+	<string>bottom</string>
+	<key>iconOnly</key>
+	<false/>
+	<key>migratedFromTopTab</key>
+	<true/>
+	<key>salaryConfig</key>
+	<data>
+	eyJtb250aGx5U2FsYXJ5IjogNDIwMDB9
+	</data>
+	<key>showStartButton</key>
+	<true/>
+	<key>showWebSearchButton</key>
+	<true/>
+	<key>startFolders</key>
+	<data>
+	W3siaWQiOiAiMDAwMDAwMDktMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMDAwIiwgIm5h
+	bWUiOiAi5bel5YW3IiwgImFwcHMiOiBbXX0sIHsiaWQiOiAiMDAwMDAwMDgtMDAwMC00
+	MDAwLTgwMDAtMDAwMDAwMDAwMDAwIiwgIm5hbWUiOiAi5b6I6ZW35b6I6ZW355qE6LOH
+	5paZ5aS+5ZCN56ix5pyD6aCC5Yiw5LiK6ZmQIiwgImFwcHMiOiBbXX0sIHsiaWQiOiAi
+	MDAwMDAwMDctMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMDAwIiwgIm5hbWUiOiAi6YGK
+	5oiyIiwgImFwcHMiOiBbXX1d
+	</data>
+	<key>taskbarWidgets</key>
+	<data>
+	W3siaWQiOiAiMDAwMDAwMDEtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMDAwIiwgImtp
+	bmQiOiB7Im5vd1BsYXlpbmciOiB7fX0sICJzbG90IjogImJlZm9yZVN0YXJ0In0sIHsi
+	aWQiOiAiMDAwMDAwMDItMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMDAwIiwgImtpbmQi
+	OiB7InNhbGFyeSI6IHt9fSwgInNsb3QiOiAiYWZ0ZXJTdGFydCJ9LCB7ImlkIjogIjAw
+	MDAwMDAzLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwMCIsICJraW5kIjogeyJzeXN0
+	ZW1TdGF0cyI6IHt9fSwgInNsb3QiOiAiYmVmb3JlQmFyIn0sIHsiaWQiOiAiMDAwMDAw
+	MDQtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMDAwIiwgImtpbmQiOiB7ImZvbGRlciI6
+	IHsiXzAiOiAiMDAwMDAwMDktMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMDAwIn19LCAi
+	c2xvdCI6ICJiYXJMZWFkaW5nIn0sIHsiaWQiOiAiMDAwMDAwMDUtMDAwMC00MDAwLTgw
+	MDAtMDAwMDAwMDAwMDAwIiwgImtpbmQiOiB7ImZvbGRlciI6IHsiXzAiOiAiMDAwMDAw
+	MDgtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMDAwIn19LCAic2xvdCI6ICJiYXJUcmFp
+	bGluZyJ9LCB7ImlkIjogIjAwMDAwMDA2LTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAw
+	MCIsICJraW5kIjogeyJmb2xkZXIiOiB7Il8wIjogIjAwMDAwMDA3LTAwMDAtNDAwMC04
+	MDAwLTAwMDAwMDAwMDAwMCJ9fSwgInNsb3QiOiAiYWZ0ZXJCYXIifV0=
+	</data>
+	<key>uiScale</key>
+	<real>1.15</real>
+</dict>
+</plist>

@@ -1,0 +1,69 @@
+{
+  "barHeight" : 58,
+  "barWidth" : 464,
+  "buttons" : {
+    "com.apple.finder" : 48,
+    "com.apple.iCal" : 48,
+    "com.apple.mail" : 48,
+    "com.apple.Notes#1" : 48,
+    "com.apple.Notes#2" : 48,
+    "com.apple.Safari" : 48
+  },
+  "fixed" : 160,
+  "frames" : {
+    "__resize__" : [
+      126,
+      0,
+      10,
+      58
+    ],
+    "__start__" : [
+      0,
+      0,
+      58,
+      58
+    ],
+    "__web_search__" : [
+      68,
+      0,
+      58,
+      58
+    ],
+    "com.apple.finder" : [
+      149,
+      4,
+      48,
+      50
+    ],
+    "com.apple.iCal" : [
+      199,
+      4,
+      48,
+      50
+    ],
+    "com.apple.mail" : [
+      403,
+      4,
+      48,
+      50
+    ],
+    "com.apple.Notes#1" : [
+      303,
+      4,
+      48,
+      50
+    ],
+    "com.apple.Notes#2" : [
+      353,
+      4,
+      48,
+      50
+    ],
+    "com.apple.Safari" : [
+      253,
+      4,
+      48,
+      50
+    ]
+  }
+}

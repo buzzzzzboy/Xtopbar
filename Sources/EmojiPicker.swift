@@ -78,7 +78,7 @@ final class EmojiPickerModel: ObservableObject {
         didSet {
             guard category != oldValue else { return }
             if case .emoji(let c) = category { lastEmoji = c }
-            UserDefaults.standard.set(category.key, forKey: Self.categoryKey)
+            Preferences.store.set(category.key, forKey: Self.categoryKey)
             rebuild(resetSelection: true)
         }
     }
@@ -110,7 +110,7 @@ final class EmojiPickerModel: ObservableObject {
     private static let categoryKey = "emojiPickerCategory"
 
     init() {
-        if let saved = UserDefaults.standard.string(forKey: Self.categoryKey),
+        if let saved = Preferences.store.string(forKey: Self.categoryKey),
            let c = PickerCategory(key: saved) {
             category = c
             if case .emoji(let e) = c { lastEmoji = e }

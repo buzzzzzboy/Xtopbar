@@ -14,6 +14,22 @@ Sources/
   XtopbarIcon.swift           狀態列 template 圖示的程式化繪製
   StatusItemController.swift 選單列圖示 + 下拉選單
   SettingsWindow.swift       設定視窗（NSWindow + SwiftUI Form）
+  Look.swift                 一套長相：元件排列、整條與各元件的選項、範本（純邏輯，可離線測）
+  LookLayout.swift           元件怎麼分塊、把手放哪、放不下收誰、拖曳改排列的規則（純邏輯，可離線測）
+  LookMetrics.swift          長相 → 尺寸：畫面和估寬都讀這一份（純邏輯，可離線測）
+  LookLibrary.swift          存起來的每一套長相 + 復原 / 重做（純邏輯，可離線測）
+  LookMigration.swift        舊設定 → 長相（純邏輯，可離線測）
+  LiveLook.swift             拖滑桿 / 拖把手期間的臨時長相
+  ContentLibrary.swift       存起來的每一套內容（固定項、資料夾、隱藏的 App；純邏輯，可離線測）
+  LookSettingsPage.swift     設定 → 長相：名稱列、元件盒、⌘Z
+  LookOptionForms.swift      長相頁下半部的選項
+  LookPreview.swift          長相頁的大預覽：點選、拖曳、為什麼看不見
+  ContentSettingsPage.swift  設定 → 內容
+  SavedSetBar.swift          長相頁和內容頁共用的那一排名稱
+  TaskbarWidgetViews.swift   小工具：現況、估寬、畫面、右鍵選單
+  ClockText.swift            時鐘的字、寬度樣本、下一個整分（純邏輯，可離線測）
+  BarDemo.swift              示範內容：預覽和排版基準共用
+  LookSelfTest.swift         --test-look-storage 的整合測試
   LaunchAtLogin.swift        SMAppService 開機自啟封裝
   GlassEffect.swift          液態玻璃 / 毛玻璃 / 純色三種背景
   ScreenCaptureEngine.swift  SC 列舉 + 抓圖 + 快取 + 預熱；AX 視窗集合配對
@@ -85,6 +101,10 @@ macOS **沒有**提供任何"App 分類"的公開 API —— 這個分組完全�
 | 純色 | `CALayer` + 視窗背景色 | 不透明，最省 GPU |
 
 實測確認玻璃**確實在取樣視窗背後**：把面板壓到黑色視窗上，面板底色同步變暗並透出模糊內容（`NSGlassEffectView` 走的是 behind-window 混合）。
+
+背景顏色三種材質各有做法（`BackdropView.applyTint`）：液態玻璃用 `tintColor`，毛玻璃上面疊一層，純色跟底色混；濃淡都由顏色的透明度決定。純色層存的是算好的 `CGColor`，不會自己跟深淺色，`viewDidChangeEffectiveAppearance` 要重算。
+
+設定頁的預覽畫在一般視窗裡：液態玻璃本來就會透出同一扇視窗裡墊在底下的圖，毛玻璃要改成 `.withinWindow`（環境值 `isLookPreview`）。
 
 只支援 macOS 26 以上（`LSMinimumSystemVersion` 與編譯目標都是 26.0），程式裡不再有舊系統的替代畫法。
 
@@ -340,7 +360,7 @@ Google Chrome          2              7
 
 **1. 停靠邊（`DockEdge` / `DockGeometry`）**
 
-`Preferences.dockEdge`：`.top`（預設，原版外觀）/ `.bottom`。「只顯示圖示」`iconOnly` 和「顯示開始按鈕」`showStartButton` 也預設關 —— 不動設定就是原版的頂部標籤條。所有跟停靠邊有關的幾何都收在 `TabBarController.swift` 裡的 `DockGeometry`（純矩形運算，同 `ScreenPick` 的思路，`--test-pins` 會把兩邊都打一遍）：
+`Preferences.dockEdge`（存在目前的長相裡）：`.bottom`（預設）/ `.top`。所有跟停靠邊有關的幾何都收在 `TabBarController.swift` 裡的 `DockGeometry`（純矩形運算，同 `ScreenPick` 的思路，`--test-pins` 會把兩邊都打一遍）：
 
 | 函式 | 頂部 | 底部 |
 |---|---|---|
@@ -357,7 +377,7 @@ Google Chrome          2              7
 `AppEntry` 多了 `bundleURL` / `isRunning` / `isPinned`。沒在執行的固定項 `pid = 0`：
 
 - 分組 = 「已固定」組（`AppCategory.pinned`，rank −1，按使用者排的順序，**不按名稱排**）+ 其餘執行中的 App 一組、按開啟時間排。固定項按 bundle id 合併執行實例
-- 標籤模式下固定項不畫執行小圓點（只有 Dock 風格才畫，同 macOS Dock）
+- 執行小圓點畫不畫看長相的「執行小圓點」（「大圖示」範本開著，同 macOS Dock；「平常」關著）
 - 右鍵選單開著時（`NSMenu.didBeginTracking` → `menuTracking`）凍結 `pointerOverBar` 和 `refresh()`：選單是 SwiftUI `contextMenu` 按視圖狀態生成的，任何 @Published 變化都會重建整個選單，已展開的「固定」子選單會當場收起 —— 子選單常伸出條外，指標一移過去 `pointerOverBar` 就翻轉，於是永遠夠不著。關選單時補一次 refresh
 - 固定項不受「隱藏此 App」影響；固定時順手把它從隱藏列表裡放出來
 - 所有"只對執行中 App 有意義"的地方都要按 `pid > 0` 過濾：預熱、預覽、退出。`activePID` 永遠不會是 0，所以反白也不會落到沒執行的圖示上
@@ -367,7 +387,7 @@ Google Chrome          2              7
 
 **3. 開始按鈕 / 開始選單**
 
-- 開始按鈕是條上的第一個元素，命中區域用保留 id `AppCatalog.startButtonID`（`"__start__"`）上報，`handleTap` 先判它 → `host.toggleStartMenu()`。和標籤一樣走視窗層命中，不走 SwiftUI 手勢
+- 開始按鈕是條上的一個元件（位置照長相），命中區域用保留 id `AppCatalog.startButtonID`（`"__start__"`）上報，`handleTap` 先判它 → `host.toggleStartMenu()`。和標籤一樣走視窗層命中，不走 SwiftUI 手勢
 - 開始選單是獨立的 `FloatingPanel`，比主面板高一層。它要接收鍵盤（搜尋框），所以開啟時 `makeKeyAndOrderFront` —— 面板是 nonactivating 的，能成為 key 視窗但**不啟用 Xtopbar**，前景 App 不會失焦（Spotlight / Alfred 同款）。面板是 key，所以裡面直接用 SwiftUI `Button`
 - 鍵盤不走 SwiftUI `onKeyPress`：焦點在搜尋框裡時 ↑↓ 會先被文字框吃掉。控制器裝一個本地 keyDown 監聽處理 Esc / ↑↓ / Return。監聽回呼裡只用 `MainActor.assumeIsolated` 帶出 `Bool`（"吃不吃"）—— 它只允許帶出 Sendable 的值
 - Google 搜尋只有一個地方：開始選單搜尋頁最後的「網頁」列（`WebSearchMode` 組網址）。條上的搜尋按鈕（`webSearchButtonID`）、⌥⇧Space（`webSearchHotKey`）都走 `toggleStartSearch()`，和 ⌥Space 同一個入口。v2.19 以前有獨立的搜尋浮窗，兩個地方做同一件事，拿掉了；偏好的 key 沿用，捏合存過的 `webSearch` 由 `PinchAction(stored:)` 搬到搜尋頁
@@ -396,6 +416,55 @@ Google Chrome          2              7
 - 開關變化才動手（`AppDelegate` 裡 `$hideSystemDock.dropFirst()`），每次先彈確認框；使用者取消就把開關彈回去，用 `revertingDockToggle` 擋掉彈回本身觸發的第二次確認
 - 原值**只在第一次開啟時存**（`hasSavedSystemDock`）：否則"開著再開一次"會把 1000 秒延遲當原值存下來，關掉後系統 Dock 永遠出不來
 - 原本沒寫過的 key，還原時 `defaults delete` 而不是寫預設值 —— 還原成"沒動過"的樣子
+
+## 長相與內容
+
+長相 = 怎麼畫，內容 = 放了哪些 App。兩者分開存、分開切換，所有螢幕共用。
+
+**1. 資料流：`Look` → `LookMetrics` → 畫面和估寬**
+
+- `Look` 只有使用者選的數值。`LookMetrics(look)` 換算成尺寸，`TabBarView`、小工具、`AppCatalog.layoutMetrics`（合併判斷用的估寬）、條高、藥丸圓角**全部讀它**。數字只能寫在 `LookMetrics`：畫面和估寬各寫一份的話，差幾 pt 就會切到最右邊的按鈕，或在合併與不合併之間來回跳
+- 畫面從環境值 `lookMetrics` 讀，由 `TabBarView` 根部設定，來源是 `catalog.metrics`
+- 小工具的寬度一律估、不等 SwiftUI 量回來；App 按鈕區才量。量到的寬和**量的當下用的那份尺寸**一起回報（`BarContentWidthKey.Measured`），`preferredWidth` 遇到尺寸不同就照估寬的比例換算，拖滑桿時條寬才不會慢一拍
+- `Look.items` 是一排元件，`joinsPrevious` = 和左邊連成一塊玻璃。分塊、把手、放不下時收誰都在 `LookLayout`；**先分塊再濾掉看不見的**，反過來做的話，一塊的第一個藏起來時後面的會黏到前一塊去
+- 條高 = max(設定的高度, 圖示放得下的高度)，設定值本身不變
+
+**2. 改長相只有兩個入口**
+
+- `Preferences.editLook / editLooks`：一次改完就存（開關、選單、拖元件、換套）
+- `LiveLook.edit` → 放開時 `commit()`：滑桿、顏色、把手。拖動中只有工作列和預覽跟著重算；`Preferences` 是一個大物件，每一格都改它會讓所有觀察它的畫面重算，還要每格寫一次 UserDefaults。沒收到「放開」的（點滑桿軌道、用鍵盤調）半秒後自己存
+- 兩邊最後都走 `changeLooks`：記一步復原（設定視窗開著才記）、清掉已經不存在的資料夾小工具。復原記的是**整份清單 + 選哪一套**，所以刪除、改名、換套都能復原
+- `LiveLook.commit` 依 id 寫回，拖到一半換套不會存錯套
+
+**3. 內容**
+
+- `dockPins`、`startPins`、`startFolders`、`startOrder`、`hiddenApps` 還是 `Preferences` 的五個欄位，任何一個改了就寫回目前那套（`noteContentChange`）。換套時五個整組換掉，期間 `isSwitchingContent` 擋住寫回，不然會把一半新一半舊存進去
+- 換之前先發 `willSwitchContent`，開著的浮窗全部收起：可能正開著新內容裡沒有的資料夾
+- 複製內容時資料夾沿用同一個 id：同一顆資料夾小工具在兩套內容裡各有一個版本。只有從**所有內容**裡都消失的資料夾，才把小工具從每一套長相移除（`LookLibrary.pruneFolders`）
+
+**4. 搬遷與存檔**
+
+- 新 key：`looks`、`currentLookID`、`contents`、`currentContentID`。沒有 `looks` 時由 `LookMigration` 從舊 key 組出「平常」，再加「精簡」「大圖示」，當場存好
+- 舊 key 不刪。內容類的舊 key 繼續跟著目前的內容寫，所以降版時固定項是最新的；再升版時以舊 key 為準，舊版改過的也不會丟。外觀類的舊 key 停在升級當下
+- 解碼一律寬容：缺欄位、型別不對用預設值，一套壞了只丟那一套，全部讀不出來退回「平常」並寫日誌。工作列不能因為存檔壞掉而消失
+
+**5. 預覽**
+
+- 就是 `TabBarView`，餵的是 `BarDemo.previewCatalog()`：`catalog.preview` 有值時，長相裡的元件**全部**畫出來，此刻看不見的變淡並附 `HiddenReason`。不這樣的話，加了看不見、也點不到、移不掉
+- 太寬時整條等比縮小（`fitPreview`）。比例用估的寬算：量的寬會跟著縮放變，兩邊互相追會停不下來
+- 拖曳中的排列只放在 `preview.items`，放開才寫一次長相；落點照開拖那一刻的位置算（`LookEditing.dropIndex`）
+- 桌布圖是畫的漸層，不讀使用者的桌布檔：桌布放在「桌面」或「文件」時會跳權限詢問
+- 視窗關掉或離開長相頁就整個拆掉，CPU 取樣和時鐘跟著停
+
+**6. 測試**
+
+| 指令 | 檢查什麼 |
+|---|---|
+| `./scripts/test-widgets.sh` | 純邏輯：範本、夾範圍、解碼、分塊、收起順序、把手、搬遷、復原、時鐘 |
+| `./scripts/test-bar-frames.sh` | 排版基準：幾份舊設定畫出來，每個元件的位置要和 `scripts/tests/bar-frames/*.json` 完全相同。每份跑兩次，第二次先用別的長相畫好再換過來。要先 `./build.sh` |
+| `./scripts/test-look-storage.sh` | 存檔、換套、復原、資料夾小工具、預覽接起來的整合測試。要先 `./build.sh` |
+
+`test-bar-frames.sh` 不過時**不要直接重錄**：五份舊設定（`custom` 以外）的基準是 v2.19.1 的實際畫面，重錄等於放棄「升級後樣子不變」。只有刻意改版面時才用 `--record <名稱>`。
 
 ## 偏好與設定實作
 
@@ -469,7 +538,9 @@ XTOPBAR_UPDATE_FEED=http://127.0.0.1:18777/feed.json \
 啟動引數：
 
 ```bash
+open Xtopbar.app --args --defaults-suite xtopbar.dev  # 整份設定換到另一個域，不碰真正的設定（設定視窗的大小位置由系統記，不算）；開發、測試一律帶著它
 open Xtopbar.app --args --settings      # 直接拉起設定視窗
+Xtopbar.app/Contents/MacOS/Xtopbar --defaults-suite xtopbar.dev --dump-bar-frames /tmp/bar.json  # 示範內容排一次，寫出每個元件的位置就結束
 open Xtopbar.app --args --test-login    # 跑一遍 SMAppService 註冊/取消註冊並記錄結果
 open Xtopbar.app --args --test-pins       # 列印固定 / 執行分組、兩種停靠邊的條 / 喚出區 / 開始選單位置、一次應用搜尋
 open Xtopbar.app --args --start-menu      # 啟動後直接彈開始選單
