@@ -347,6 +347,13 @@ do {
     check(PlayerMenuMatch.locate(.next, in: [[k(124, 0)]]) == nil, "needsBothArrows")
 }
 
+// MARK: - 捏合打开什么（PinchAction 旧值搬迁）
+
+// 独立的 Google 搜寻浮窗拿掉了：旧设定选它的，改开开始菜单的搜索页
+check(PinchAction(stored: "webSearch") == .startSearch, "pinchActionWebSearchMigrates")
+check(PinchAction.allCases.allSatisfy { PinchAction(stored: $0.rawValue) == $0 }, "pinchActionStoredRoundTrip")
+check(PinchAction(stored: "nope") == nil, "pinchActionUnknownIsNil")
+
 // MARK: - 捏合手势（PinchRecognizer / MultitouchDelivery，移植自 Lunchnpai）
 
 /// n 根手指平均排在以 (0.5, 0.5) 为圆心、半径 r 的圆上

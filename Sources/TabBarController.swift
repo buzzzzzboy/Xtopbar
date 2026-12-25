@@ -11,7 +11,8 @@ protocol TabBarHost: AnyObject {
     func permissionSummary() -> String
     /// 开始按钮 / 右键菜单 / 状态栏菜单：开关开始菜单
     func toggleStartMenu()
-    func toggleWebSearch()
+    /// 搜索按钮：开关开始菜单的搜索页
+    func toggleStartSearch()
     /// 收起窗口预览（开始拖标签时）
     func dismissPreview()
     /// 按下工作列小工具（窗口层命中测试判出来的）
@@ -231,9 +232,6 @@ final class TabBarController: TabBarHost {
         panel.onPress = { [weak self] locationInWindow in
             guard let self else { return false }
             let point = self.viewPoint(fromWindow: locationInWindow)
-            if self.catalog.tabFrames[AppCatalog.webSearchButtonID]?.contains(point) != true {
-                WebSearchController.shared.close()
-            }
             return self.catalog.handlePress(at: point)
         }
         panel.onDrag = { [weak self] locationInWindow in
@@ -250,7 +248,6 @@ final class TabBarController: TabBarHost {
         // 右键标签：弹自绘菜单。空白处不接管，照旧落到整条的系统菜单
         panel.onRightPress = { [weak self] locationInWindow in
             guard let self else { return false }
-            WebSearchController.shared.close()
             return self.openTaskbarMenu(at: self.viewPoint(fromWindow: locationInWindow))
         }
         taskbarMenu.onOpen = { [weak self] in
@@ -347,7 +344,6 @@ final class TabBarController: TabBarHost {
             self.hidePreview()
             self.startMenu.close(animated: false)
             self.folder.close(animated: false)
-            WebSearchController.shared.close()
             self.lastInteraction = Date()
         }
         folderWidget.onClose = { [weak self] in self?.lastInteraction = Date() }
@@ -1451,16 +1447,7 @@ final class TabBarController: TabBarHost {
         }
     }
 
-    func toggleWebSearch() {
-        guard !missionControl.isActive else { return }
-        startMenu.close(animated: false)
-        hidePreview()
-        folder.close(animated: false)
-        folderWidget.close(animated: false)
-        WebSearchController.shared.toggle(on: panel.screen)
-    }
-
-    /// 全局快捷键：开着且在搜索页 → 收起；开着在首页 → 切到搜索页；没开 → 直接开在搜索页
+    /// 全局快捷键 / 条上的搜索按钮：开着且在搜索页 → 收起；开着在首页 → 切到搜索页；没开 → 直接开在搜索页
     func toggleStartSearch() {
         if startMenu.isVisible, !startMenu.isSearching {
             startMenu.enterSearch()
@@ -1475,7 +1462,6 @@ final class TabBarController: TabBarHost {
             return
         }
         guard prefs.barEnabled, !missionControl.isActive else { return }
-        WebSearchController.shared.close()
         // 从状态栏菜单 / 快捷键打开时，空条只提供定位，不需要上屏
         if !isRevealed {
             if hasVisibleItems {

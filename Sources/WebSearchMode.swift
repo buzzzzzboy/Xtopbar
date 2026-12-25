@@ -1,15 +1,9 @@
 import Foundation
 
+/// 開始選單搜尋頁「網頁」那一列用哪一種（Tab 切換）
 enum WebSearchMode: String, CaseIterable {
     case google = "Google 搜尋"
     case googleAI = "Google AI Mode"
-
-    var prompt: String {
-        switch self {
-        case .google: return "在 Google 搜尋"
-        case .googleAI: return "向 Google AI Mode 提問"
-        }
-    }
 
     var symbol: String {
         switch self {

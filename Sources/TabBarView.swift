@@ -563,9 +563,9 @@ struct TabBarView: View {
         }
     }
 
-    /// 拆在条外的搜索按钮，同开始按钮一颗圆形玻璃（直径 = 条高），整颗圆都可点
+    /// 拆在条外的搜索按钮（打开开始菜单的搜索页），同开始按钮一颗圆形玻璃（直径 = 条高），整颗圆都可点
     private var detachedSearchButton: some View {
-        Button { catalog.host?.toggleWebSearch() } label: {
+        Button { catalog.host?.toggleStartSearch() } label: {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: TTLayout.font(prefs.iconOnly ? 21 : 16), weight: .semibold))
                 .foregroundStyle(.primary)
@@ -580,8 +580,8 @@ struct TabBarView: View {
         .buttonStyle(.plain)
         .onHover { hoveringWebSearch = $0 }
         .animation(prefs.animationsEnabled ? .easeOut(duration: 0.11) : nil, value: hoveringWebSearch)
-        .accessibilityLabel("Google 搜尋")
-        .help(prefs.webSearchHotKey.map { "Google 搜尋（\($0.display)）" } ?? "Google 搜尋")
+        .accessibilityLabel("搜尋")
+        .help(prefs.webSearchHotKey.map { "搜尋（\($0.display)）" } ?? "搜尋")
         .background {
             GeometryReader { geo in
                 Color.clear.preference(key: TabFramesKey.self,

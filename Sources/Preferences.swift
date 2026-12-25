@@ -408,6 +408,8 @@ final class Preferences: ObservableObject {
         }
     }
 
+    /// Google 搜尋的全局快捷键：和 `startSearchHotKey` 一样打开开始菜单的搜索页（网页那一行在那里）。
+    /// 两组都留着，以前按惯哪一组都照样能用。nil = 不用快捷键
     @Published var webSearchHotKey: HotKey? = .defaultWebSearch {
         didSet {
             d.set(webSearchHotKey.flatMap { try? JSONEncoder().encode($0) } ?? Data(), forKey: Key.webSearchHotKey)
@@ -474,6 +476,7 @@ final class Preferences: ObservableObject {
         didSet { d.set(showStartButton, forKey: Key.showStartButton) }
     }
 
+    /// 条左边的搜索按钮：打开开始菜单的搜索页
     @Published var showWebSearchButton: Bool = true {
         didSet { d.set(showWebSearchButton, forKey: Key.showWebSearchButton) }
     }
@@ -651,7 +654,7 @@ final class Preferences: ObservableObject {
         if d.object(forKey: Key.emojiDoubleOption) != nil { emojiDoubleOption = d.bool(forKey: Key.emojiDoubleOption) }
         if d.object(forKey: Key.pinchEnabled) != nil { pinchEnabled = d.bool(forKey: Key.pinchEnabled) }
         if d.object(forKey: Key.pinchMinFingers) != nil { pinchMinFingers = d.integer(forKey: Key.pinchMinFingers) == 5 ? 5 : 4 }
-        if let raw = d.string(forKey: Key.pinchAction), let a = PinchAction(rawValue: raw) { pinchAction = a }
+        if let raw = d.string(forKey: Key.pinchAction), let a = PinchAction(stored: raw) { pinchAction = a }
         if let data = d.data(forKey: Key.emojiHotKey) {
             emojiHotKey = data.isEmpty ? nil : (try? JSONDecoder().decode(HotKey.self, from: data)) ?? .defaultEmoji
         }

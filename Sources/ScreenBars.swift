@@ -118,7 +118,6 @@ final class TabBarFleet {
 
     func start() {
         missionControl.onChange = { [weak self] active in
-            if active { WebSearchController.shared.close() }
             self?.controllers.forEach { $0.missionControlChanged(active) }
         }
         missionControl.start()
@@ -211,12 +210,6 @@ final class TabBarFleet {
 
     func closeStartMenus() {
         controllers.forEach { $0.closeStartMenu() }
-    }
-
-    func toggleWebSearch() {
-        guard !missionControl.isActive else { return }
-        for controller in controllers { controller.closeStartMenu(animated: false) }
-        WebSearchController.shared.toggle()
     }
 
     func dismissPreview() {

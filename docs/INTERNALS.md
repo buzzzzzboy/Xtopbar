@@ -39,7 +39,8 @@ Sources/
   PinchRecognizer.swift      四／五指捏合辨識 + 多點觸控幀過濾（純邏輯，可離線測；移植自 Lunchnpai）
   MultitouchSupport.h        私有 MultitouchSupport 的 C 型別（MTTouch 佈局），build.sh 以 -import-objc-header 帶入
   MultitouchBridge.swift     dlopen 私有 MultitouchSupport，逐幀把觸點交到主執行緒
-  PinchGesture.swift         捏合手勢接線：偏好、動作（開始選單 / 搜尋頁 / 所有應用 / 表情 / Google 搜尋）、看門狗、切桌面保險
+  PinchAction.swift          捏合打開什麼 + 舊值搬遷（純邏輯，可離線測）
+  PinchGesture.swift         捏合手勢接線：偏好、動作（開始選單 / 搜尋頁 / 所有應用 / 表情）、看門狗、切桌面保險
   Updater.swift              線上更新（檢查 GitHub Releases + 下載替換自身）
 Resources/Info.plist
 scripts/make-signing-identity.sh   自簽名憑證
@@ -369,6 +370,7 @@ Google Chrome          2              7
 - 開始按鈕是條上的第一個元素，命中區域用保留 id `AppCatalog.startButtonID`（`"__start__"`）上報，`handleTap` 先判它 → `host.toggleStartMenu()`。和標籤一樣走視窗層命中，不走 SwiftUI 手勢
 - 開始選單是獨立的 `FloatingPanel`，比主面板高一層。它要接收鍵盤（搜尋框），所以開啟時 `makeKeyAndOrderFront` —— 面板是 nonactivating 的，能成為 key 視窗但**不啟用 Xtopbar**，前景 App 不會失焦（Spotlight / Alfred 同款）。面板是 key，所以裡面直接用 SwiftUI `Button`
 - 鍵盤不走 SwiftUI `onKeyPress`：焦點在搜尋框裡時 ↑↓ 會先被文字框吃掉。控制器裝一個本地 keyDown 監聽處理 Esc / ↑↓ / Return。監聽回呼裡只用 `MainActor.assumeIsolated` 帶出 `Bool`（"吃不吃"）—— 它只允許帶出 Sendable 的值
+- Google 搜尋只有一個地方：開始選單搜尋頁最後的「網頁」列（`WebSearchMode` 組網址）。條上的搜尋按鈕（`webSearchButtonID`）、⌥⇧Space（`webSearchHotKey`）都走 `toggleStartSearch()`，和 ⌥Space 同一個入口。v2.19 以前有獨立的搜尋浮窗，兩個地方做同一件事，拿掉了；偏好的 key 沿用，捏合存過的 `webSearch` 由 `PinchAction(stored:)` 搬到搜尋頁
 - 收起時機：Esc、開啟 App、點外面（本地 + 全域滑鼠監聽）、面板失去 key。**點在條上不算點外面**：否則點開始按鈕想關選單時，本地監聽先把它關了，按鈕的命中測試又把它開啟
 - 選單開著時 `tick` 把它當成 `menuTracking` 一樣續命：條不自動隱藏、保持滿不透明度、不彈視窗預覽
 - 已安裝 App 索引（`AppLibrary`）：直接掃 `/Applications`、`/System/Applications`、`/System/Library/CoreServices/Applications`、`/System/Cryptexes/App/System/Applications`（macOS 13+ 的 Safari）、`~/Applications` 往下 4 層以內的 `.app`（符號連結先解析到真身），外加套在 App 包 `Contents/Applications`、`Contents/Developer/Applications` 裡的獨立 App（Xcode 的 Simulator、Instruments…，選單列輔助程序不收），再單獨補上 CoreServices 根下的 Finder；Finder、Safari 最後按 bundle id 向 LaunchServices 兜底查一次。純背景 App（`LSBackgroundOnly`）不收，按 bundle id 去重。
