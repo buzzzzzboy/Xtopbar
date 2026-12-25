@@ -26,7 +26,9 @@ run_case() {
   perl -e 'alarm 20; exec @ARGV' "$BIN" --defaults-suite "$suite" --dump-bar-frames "$OUT/$name.json" \
     >"$OUT/$name.log" 2>&1
   local status=$?
+  # delete 只清内容，会留下一个空的 plist，一起拿掉
   defaults delete "$suite" >/dev/null 2>&1
+  rm -f "$HOME/Library/Preferences/$suite.plist"
   return $status
 }
 
