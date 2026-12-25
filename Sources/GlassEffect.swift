@@ -12,27 +12,36 @@ import AppKit
 struct GlassBackdrop: NSViewRepresentable {
     var style: GlassStyle = .liquid
     var cornerRadius: CGFloat = 16
+    /// 背景颜色（透明度 = 浓淡）。nil = 不上色。只有工作列和「背景執行」小方块会传
+    var tint: NSColor?
 
     func makeNSView(context: Context) -> BackdropView {
         let view = BackdropView()
         view.frame = .zero
-        view.apply(style: style, radius: cornerRadius)
+        view.vibrancyBlending = context.environment.isLookPreview ? .withinWindow : .behindWindow
+        view.apply(style: style, radius: cornerRadius, tint: tint)
         return view
     }
 
     func updateNSView(_ nsView: BackdropView, context: Context) {
-        nsView.apply(style: style, radius: cornerRadius)
+        nsView.apply(style: style, radius: cornerRadius, tint: tint)
     }
 }
 
 /// 材质容器：切换样式时只换子视图，不重建自己，避免闪一下。
 final class BackdropView: NSView {
 
+    /// 毛玻璃透出窗口后面，还是窗口里（设定页的预览）
+    var vibrancyBlending: NSVisualEffectView.BlendingMode = .behindWindow
+
     private var installed: GlassStyle?
     private var radius: CGFloat = 16
     private var glass: NSGlassEffectView?
     private var vibrancy: NSVisualEffectView?
     private var solid: CALayer?
+    /// 毛玻璃上面叠的一层颜色
+    private var wash: CALayer?
+    private var tint: NSColor?
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -49,14 +58,16 @@ final class BackdropView: NSView {
         glass?.frame = bounds
         vibrancy?.frame = bounds
         solid?.frame = bounds
+        wash?.frame = bounds
     }
 
-    func apply(style: GlassStyle, radius: CGFloat) {
+    func apply(style: GlassStyle, radius: CGFloat, tint: NSColor? = nil) {
         let wanted = style
         self.radius = radius
 
         if installed != wanted {
             teardown()
+            self.tint = nil
             switch wanted {
             case .liquid:  installGlass()
             case .frosted: installVibrancy()
@@ -65,11 +76,46 @@ final class BackdropView: NSView {
             installed = wanted
             TTLog("backdrop → \(wanted.rawValue)")
         }
+        if self.tint != tint {
+            self.tint = tint
+            applyTint()
+        }
 
         glass?.cornerRadius = radius
         vibrancy?.layer?.cornerRadius = radius
         solid?.cornerRadius = radius
         needsLayout = true
+    }
+
+    /// 纯色层存的是算好的颜色，深浅色一换要重算；玻璃和毛玻璃系统自己会跟
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        solid?.backgroundColor = solidColor
+    }
+
+    /// 三种材质各自的上色办法，浓淡都由颜色的透明度决定
+    private func applyTint() {
+        glass?.tintColor = tint
+        wash?.removeFromSuperlayer()
+        wash = nil
+        if let vibrancy, let tint {
+            let l = CALayer()
+            l.backgroundColor = tint.cgColor
+            l.frame = bounds
+            vibrancy.layer?.addSublayer(l)
+            wash = l
+        }
+        solid?.backgroundColor = solidColor
+    }
+
+    private var solidColor: CGColor {
+        var color = NSColor.windowBackgroundColor.cgColor
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let base = NSColor.windowBackgroundColor
+            let mixed = tint.flatMap { base.blended(withFraction: $0.alphaComponent, of: $0.withAlphaComponent(1)) }
+            color = (mixed ?? base).withAlphaComponent(0.94).cgColor
+        }
+        return color
     }
 
     // MARK: - 三种材质
@@ -87,7 +133,7 @@ final class BackdropView: NSView {
     private func installVibrancy() {
         let view = NSVisualEffectView()
         view.material = .hudWindow
-        view.blendingMode = .behindWindow
+        view.blendingMode = vibrancyBlending
         view.state = .followsWindowActiveState
         view.wantsLayer = true
         view.layer?.cornerRadius = radius
@@ -100,7 +146,7 @@ final class BackdropView: NSView {
 
     private func installSolid() {
         let l = CALayer()
-        l.backgroundColor = NSColor.windowBackgroundColor.withAlphaComponent(0.94).cgColor
+        l.backgroundColor = solidColor
         l.cornerRadius = radius
         l.cornerCurve = .continuous
         l.frame = bounds
@@ -115,5 +161,6 @@ final class BackdropView: NSView {
         glass = nil
         vibrancy = nil
         solid = nil
+        wash = nil
     }
 }

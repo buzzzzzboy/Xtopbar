@@ -24,7 +24,7 @@ final class SearchHistory {
     private let maxQueriesPerApp = 20
 
     private init() {
-        if let data = UserDefaults.standard.data(forKey: key),
+        if let data = Preferences.store.data(forKey: key),
            let saved = try? JSONDecoder().decode([String: Entry].self, from: data) {
             entries = saved
         }
@@ -52,7 +52,7 @@ final class SearchHistory {
             drop.forEach { entries.removeValue(forKey: $0) }
         }
         if let data = try? JSONEncoder().encode(entries) {
-            UserDefaults.standard.set(data, forKey: key)
+            Preferences.store.set(data, forKey: key)
         }
     }
 

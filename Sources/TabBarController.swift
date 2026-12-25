@@ -15,7 +15,7 @@ protocol TabBarHost: AnyObject {
     /// 收起窗口预览（开始拖标签时）
     func dismissPreview()
     /// 按下工作列小工具（窗口层命中测试判出来的）
-    func pressWidget(_ widget: TaskbarWidget, part: WidgetPart)
+    func pressWidget(_ widget: LookItem.Kind, part: WidgetPart)
     /// 这扇窗口是不是条本身（浮窗判断「点外面收起」时把条上的小工具除外）
     func isBarWindow(_ window: NSWindow) -> Bool
 }
@@ -108,14 +108,13 @@ final class TabBarController: TabBarHost {
     private var hostingView: FirstMouseHostingView<TabBarView>?
     private var cancellables = Set<AnyCancellable>()
     private var currentWidth: CGFloat = 0
+    /// 上一次排版时的长相，用来判断开着的开始菜单要不要收
+    private var laidOutLook = Preferences.shared.lookLibrary.current
 
-    private var hasBarItems: Bool {
-        !catalog.groups.isEmpty || prefs.showStartButton || prefs.showWebSearchButton
-            || !TaskbarWidgets.current(hasTabs: false).isEmpty
-    }
+    private var hasBarItems: Bool { catalog.hasContent }
     private var hasVisibleItems: Bool { hasBarItems || folder.hasApps }
 
-    /// 面板高度 / 距菜单栏间隙随界面缩放联动（计算属性，uiScale 变了下次 relayout 生效）
+    /// 面板高度 / 距菜单栏间隙随界面缩放联动（计算属性，长相变了下次 relayout 生效）
     private var barHeight: CGFloat { TTLayout.barHeight }
     private var topInset: CGFloat { TTLayout.s(6) }
 
@@ -456,80 +455,79 @@ final class TabBarController: TabBarHost {
             }
             .store(in: &cancellables)
 
-        // 界面缩放：条要按新尺寸重排；正在显示的预览面板窗口尺寸已不对，直接收起
-        prefs.$uiScale
-            .dropFirst()
-            .receive(on: RunLoop.main)
-            .sink { [weak self] _ in
-                self?.hidePreview()
-                self?.relayout()
-            }
-            .store(in: &cancellables)
-
-        // 拖分隔线调大小：条跟着重排（不收预览 —— 按下分隔线时已经收了）
-        LiveScale.shared.$value
-            .dropFirst()
-            .receive(on: RunLoop.main)
-            .sink { [weak self] _ in self?.relayout() }
-            .store(in: &cancellables)
-
         prefs.$hideMinimizedWindows
             .dropFirst()
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.hidePreview() }
             .store(in: &cancellables)
 
-        // 停靠边 / 图标风格改了：面板高度和位置都变了，预览、开始菜单位置作废，收起后重排
-        Publishers.Merge3(prefs.$dockEdge.dropFirst().map { _ in () },
-                          prefs.$iconOnly.dropFirst().map { _ in () },
-                          prefs.$showStartButton.dropFirst().map { _ in () })
+        // 换了一套长相，或改了现在这套：面板高度和位置都可能变，浮窗的位置作废，收起后重排
+        // （开始菜单看改了什么，见 `Look.closesStartMenu`）。
+        // 名字、从哪个范本来的不影响画面，不算
+        prefs.$lookLibrary
+            .map { library -> Look in
+                var look = library.current
+                (look.id, look.name, look.template) = (UUID(uuid: UUID_NULL), "", nil)
+                return look
+            }
+            .removeDuplicates()
+            .dropFirst()
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
+                guard let self else { return }
+                let look = self.prefs.lookLibrary.current
+                self.hidePreview()
+                if look.closesStartMenu(from: self.laidOutLook) { self.startMenu.close(animated: false) }
+                self.laidOutLook = look
+                self.folder.close(animated: false)
+                self.folderWidget.close(animated: false)
+                self.currentWidth = 0
+                self.catalog.invalidateLayout()
+                self.syncContent()
+                self.applyIdleOpacity()
+            }
+            .store(in: &cancellables)
+
+        // 换内容之前先收起所有浮窗。不排到下一轮：栏位一换，浮窗里就是一半新一半旧
+        prefs.willSwitchContent
+            .sink { [weak self] in
                 guard let self else { return }
                 self.hidePreview()
                 self.startMenu.close(animated: false)
                 self.folder.close(animated: false)
                 self.folderWidget.close(animated: false)
-                self.currentWidth = 0
-                self.syncContent()
             }
             .store(in: &cancellables)
 
-        // 合并方式 / 样式 / 开始按钮 / 缩放改了：视窗按钮要按新的宽度重新展开、重新判断合不合并
-        Publishers.Merge4(prefs.$taskbarGrouping.dropFirst().map { _ in () },
-                          prefs.$iconOnly.dropFirst().map { _ in () },
-                          prefs.$showStartButton.dropFirst().map { _ in () },
-                          prefs.$uiScale.dropFirst().map { _ in () })
-            .receive(on: RunLoop.main)
-            .sink { [weak self] _ in self?.catalog.invalidateLayout() }
+        // 拖滑杆 / 拖把手：条跟着重排（不收浮窗 —— 按下把手时已经收了）。
+        // 用 DispatchQueue.main：拖滑杆时主循环在事件追踪模式，RunLoop.main 那种排程要等放开才送到
+        LiveLook.shared.$value
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] value in
+                guard let self, value != nil else { return }
+                self.catalog.reexpand()
+                self.relayout()
+                self.applyIdleOpacity()
+            }
             .store(in: &cancellables)
 
-        // 小工具加 / 删 / 换槽、正在播放的播放器开 / 关、换歌（宽度跟着歌名走）、资料夹改名：
-        // 宽度变了，重新判断合并、重算条宽。没有对应的小工具就不重排
+        // 正在播放的播放器开 / 关、换歌（宽度跟着歌名走）、资料夹改名或换了一套内容、薪水的位数变了、
+        // 系统语言或时制变了（时钟的宽度跟着变）：
+        // 宽度变了，重新判断合并、重算条宽。长相里没有对应的小工具就不重排
         Publishers.Merge5(
-            prefs.$taskbarWidgets.dropFirst().removeDuplicates().map { _ in TaskbarWidgetList.Change.widgets },
-            NowPlaying.shared.$playerRunning.dropFirst().removeDuplicates().map { _ in TaskbarWidgetList.Change.player },
-            NowPlaying.shared.$track.map { $0?.title }.removeDuplicates().dropFirst()
-                .map { _ in TaskbarWidgetList.Change.track },
-            prefs.$startFolders.map { $0.map(\.name) }.removeDuplicates().dropFirst()
-                .map { _ in TaskbarWidgetList.Change.folderNames },
+            NowPlaying.shared.$playerRunning.dropFirst().removeDuplicates().map { _ in WidgetChange.nowPlaying },
+            NowPlaying.shared.$track.map { $0?.title }.removeDuplicates().dropFirst().map { _ in WidgetChange.nowPlaying },
+            prefs.$startFolders.map { Dictionary($0.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }) }
+                .removeDuplicates().dropFirst().map { _ in WidgetChange.folders },
             // 薪水累积器：只有月薪位数 / 币别 / 小数位数改了才变宽；切换今天 / 本月、隐藏金额都不重排
-            prefs.$salary.map(SalaryMath.widthSample).removeDuplicates().dropFirst()
-                .map { _ in TaskbarWidgetList.Change.salary })
+            prefs.$salary.map(SalaryMath.widthSample).removeDuplicates().dropFirst().map { _ in WidgetChange.salary },
+            NotificationCenter.default.publisher(for: NSLocale.currentLocaleDidChangeNotification)
+                .map { _ in WidgetChange.clock })
             .receive(on: RunLoop.main)
             .sink { [weak self] change in
-                guard let self,
-                      TaskbarWidgetList.needsRelayout(for: change, widgets: self.prefs.taskbarWidgets) else { return }
-                self.catalog.invalidateLayout()
-                self.syncContent()
-            }
-            .store(in: &cancellables)
-
-        prefs.$showWebSearchButton
-            .dropFirst()
-            .receive(on: RunLoop.main)
-            .sink { [weak self] _ in
-                guard let self else { return }
+                if change == .clock { TaskbarWidgets.localeChanged() }
+                guard let self, change.affects(self.prefs.look) else { return }
                 self.catalog.invalidateLayout()
                 self.syncContent()
             }
@@ -542,21 +540,13 @@ final class TabBarController: TabBarHost {
             .sink { [weak self] _ in self?.relayout() }
             .store(in: &cancellables)
 
-        prefs.$glassStyle
-            .dropFirst()
-            .receive(on: RunLoop.main)
-            .sink { [weak self] _ in self?.hidePreview() }
-            .store(in: &cancellables)
+    }
 
-        // 不透明度变小：立刻把待机中的面板压暗
-        prefs.$idleOpacity
-            .dropFirst()
-            .receive(on: RunLoop.main)
-            .sink { [weak self] value in
-                guard let self, self.isRevealed, !self.isHoveringBar else { return }
-                self.panel.alphaValue = CGFloat(value)
-            }
-            .store(in: &cancellables)
+    /// 不透明度变了：待机中的面板立刻跟上（指针在条上时是全实的，不动）
+    private func applyIdleOpacity() {
+        guard isRevealed, !isHoveringBar else { return }
+        panel.alphaValue = CGFloat(prefs.idleOpacity)
+        folder.setAlpha(panel.alphaValue)
     }
 
     // MARK: - Show / Hide
@@ -1426,9 +1416,11 @@ final class TabBarController: TabBarHost {
 
     func isBarWindow(_ window: NSWindow) -> Bool { window === panel }
 
-    func pressWidget(_ widget: TaskbarWidget, part: WidgetPart) {
-        TTLog("pressWidget \(widget.kind) \(part)")
-        switch widget.kind {
+    func pressWidget(_ widget: LookItem.Kind, part: WidgetPart) {
+        TTLog("pressWidget \(widget.rawValue) \(part)")
+        switch widget {
+        case .apps, .start, .search:
+            break
         case .nowPlaying:
             let np = NowPlaying.shared
             switch part {
@@ -1437,9 +1429,9 @@ final class TabBarController: TabBarHost {
             case .next: if np.track != nil { np.next() }
             }
         case .systemStats:
-            if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.ActivityMonitor") {
-                NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
-            }
+            openApp("com.apple.ActivityMonitor")
+        case .clock:
+            openApp("com.apple.iCal")
         case .salary:
             prefs.salary.showMonth.toggle()
         case .folder(let id):
@@ -1449,6 +1441,11 @@ final class TabBarController: TabBarHost {
                                 width: r.width, height: r.height)
             folderWidget.toggle(folderID: id, anchor: anchor, barFrame: panel.frame)
         }
+    }
+
+    private func openApp(_ bundleID: String) {
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return }
+        NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
     }
 
     func toggleWebSearch() {

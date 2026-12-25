@@ -10,139 +10,13 @@ func check(_ ok: Bool, _ name: String) {
     if ok { print("PASS \(name)") } else { failures += 1; print("FAIL \(name)") }
 }
 
-func w(_ kind: TaskbarWidget.Kind, _ slot: TaskbarWidgetSlot) -> TaskbarWidget {
-    TaskbarWidget(kind: kind, slot: slot)
-}
-
-// arrangeKeepsOrderWithinSlot
+// codableRoundTrip：旧版（v2.19.1 以前）存的小工具清单，搬迁时还要读得出来
 do {
-    let a = w(.nowPlaying, .afterBar), b = w(.systemStats, .afterBar), c = w(.folder(UUID()), .afterBar)
-    let r = WidgetArrangement.arrange([a, b, c], isVisible: { _ in true }, hasTabs: true)
-    check(r.afterBar.map(\.id) == [a.id, b.id, c.id], "arrangeKeepsOrderWithinSlot")
-}
-
-// invisibleWidgetsDropped
-do {
-    let a = w(.nowPlaying, .beforeStart), b = w(.systemStats, .beforeStart)
-    let r = WidgetArrangement.arrange([a, b], isVisible: { $0.id != a.id }, hasTabs: true)
-    let all = r.beforeStart + r.afterStart + r.beforeBar + r.barLeading + r.barTrailing + r.afterBar
-    check(!all.contains { $0.id == a.id } && r.beforeStart.map(\.id) == [b.id], "invisibleWidgetsDropped")
-}
-
-// noTabsMovesInnerSlotsOutside
-do {
-    let l = w(.nowPlaying, .barLeading), t = w(.systemStats, .barTrailing)
-    let b = w(.folder(UUID()), .beforeBar), rr = w(.folder(UUID()), .afterBar)
-    let r = WidgetArrangement.arrange([l, t, b, rr], isVisible: { _ in true }, hasTabs: false)
-    check(r.beforeBar.map(\.id) == [b.id, l.id] && r.afterBar.map(\.id) == [t.id, rr.id]
-          && r.barLeading.isEmpty && r.barTrailing.isEmpty, "noTabsMovesInnerSlotsOutside")
-}
-
-// arrangementIsEmpty
-do {
-    check(WidgetArrangement.arrange([], isVisible: { _ in true }, hasTabs: true).isEmpty, "arrangementIsEmpty")
-    check(!WidgetArrangement.arrange([w(.nowPlaying, .afterBar)], isVisible: { _ in true }, hasTabs: true).isEmpty,
-          "arrangementNotEmpty")
-}
-
-// nowPlayingWidthFollowsTitle：宽度跟着歌名长度走，超过上限就不再变宽
-do {
-    func np(_ t: CGFloat) -> CGFloat {
-        TaskbarWidgetMetrics.width(.nowPlaying, iconOnly: false, barBaseHeight: 42, folderName: nil,
-                                   hasTrack: true, titleWidth: t)
-    }
-    check(np(60) < np(120), "nowPlayingWidthFollowsTitle")
-    check(np(120) - np(60) == 60, "nowPlayingWidthGrowsByTitleDelta")
-    check(np(500) == np(TaskbarWidgetMetrics.nowPlayingTitleCap), "nowPlayingWidthCapped")
-    // 只显示图标样式不画歌名：歌名长短不影响
-    let a = TaskbarWidgetMetrics.width(.nowPlaying, iconOnly: true, barBaseHeight: 58, folderName: nil,
-                                       hasTrack: true, titleWidth: 20)
-    let b = TaskbarWidgetMetrics.width(.nowPlaying, iconOnly: true, barBaseHeight: 58, folderName: nil,
-                                       hasTrack: true, titleWidth: 140)
-    check(a == b, "nowPlayingIconOnlyIgnoresTitle")
-}
-
-// nowPlayingCompactWithoutTrack：没有歌时缩成「图标 + ▶」，比有歌时窄很多，且两种样式都不超过 1.5 个条高
-do {
-    for (iconOnly, h) in [(false, CGFloat(42)), (true, CGFloat(58))] {
-        let full = TaskbarWidgetMetrics.width(.nowPlaying, iconOnly: iconOnly, barBaseHeight: h,
-                                              folderName: nil, hasTrack: true)
-        let compact = TaskbarWidgetMetrics.width(.nowPlaying, iconOnly: iconOnly, barBaseHeight: h,
-                                                 folderName: nil, hasTrack: false)
-        check(compact < full && compact <= h * 1.5, "nowPlayingCompactWithoutTrack iconOnly=\(iconOnly)")
-    }
-}
-
-// iconOnlyIsNarrower
-do {
-    let kinds: [TaskbarWidget.Kind] = [.nowPlaying, .systemStats, .folder(UUID())]
-    let ok = kinds.allSatisfy {
-        TaskbarWidgetMetrics.width($0, iconOnly: true, barBaseHeight: 58, folderName: "工具")
-            < TaskbarWidgetMetrics.width($0, iconOnly: false, barBaseHeight: 58, folderName: "工具")
-    }
-    check(ok, "iconOnlyIsNarrower")
-}
-
-// folderWidthFollowsName：资料夹宽度跟着名字量出来的宽走，有上限；只显示图标样式就是一个条高
-do {
-    func f(_ w: CGFloat, _ iconOnly: Bool = false) -> CGFloat {
-        TaskbarWidgetMetrics.width(.folder(UUID()), iconOnly: iconOnly, barBaseHeight: 42, folderName: "x",
-                                   nameWidth: w)
-    }
-    check(f(80) - f(30) == 50, "folderWidthFollowsName")
-    check(f(999) == f(TaskbarWidgetMetrics.folderNameCap), "folderWidthCapped")
-    check(f(30, true) == 42 && f(200, true) == 42, "folderIconOnlyIsBarHeight")
-}
-
-// canAddRejectsDuplicates
-do {
-    let x = UUID(), y = UUID()
-    let list = [w(.nowPlaying, .afterBar), w(.folder(x), .afterBar)]
-    check(!TaskbarWidgetList.canAdd(.nowPlaying, to: list)
-          && TaskbarWidgetList.canAdd(.systemStats, to: list)
-          && !TaskbarWidgetList.canAdd(.folder(x), to: list)
-          && TaskbarWidgetList.canAdd(.folder(y), to: list), "canAddRejectsDuplicates")
-}
-
-// movingAppendsToTargetSlot
-do {
-    let a = w(.nowPlaying, .beforeStart), b = w(.systemStats, .afterBar), c = w(.folder(UUID()), .afterBar)
-    let r = TaskbarWidgetList.moving(a.id, to: .afterBar, in: [a, b, c])
-    let after = r.filter { $0.slot == .afterBar }.map(\.id)
-    check(after == [b.id, c.id, a.id], "movingAppendsToTargetSlot")
-}
-
-// shiftingStaysInSlot
-do {
-    let a = w(.nowPlaying, .afterBar), other = w(.systemStats, .beforeStart), b = w(.folder(UUID()), .afterBar)
-    let list = [a, other, b]
-    let down = TaskbarWidgetList.shifting(a.id, by: 1, in: list)
-    check(down.filter { $0.slot == .afterBar }.map(\.id) == [b.id, a.id], "shiftingSwapsSameSlotNeighbour")
-    check(TaskbarWidgetList.shifting(a.id, by: -1, in: list) == list, "shiftingFirstUpIsNoop")
-    check(TaskbarWidgetList.shifting(other.id, by: 1, in: list) == list, "shiftingLoneInSlotIsNoop")
-}
-
-// removingFolderDropsWidget
-do {
-    let x = UUID(), y = UUID()
-    let fx = w(.folder(x), .afterBar), fy = w(.folder(y), .afterBar), np = w(.nowPlaying, .afterBar)
-    let r = TaskbarWidgetList.pruned([fx, fy, np], existingFolders: [y])
-    check(r.map(\.id) == [fy.id, np.id], "removingFolderDropsWidget")
-}
-
-// codableRoundTrip
-do {
-    let list = [w(.nowPlaying, .beforeStart), w(.systemStats, .barTrailing), w(.folder(UUID()), .afterBar)]
+    let list = [TaskbarWidget(kind: .nowPlaying, slot: .beforeStart), TaskbarWidget(kind: .systemStats, slot: .barTrailing),
+                TaskbarWidget(kind: .folder(UUID()), slot: .afterBar)]
     let data = try! JSONEncoder().encode(list)
     let back = try! JSONDecoder().decode([TaskbarWidget].self, from: data)
     check(back == list, "codableRoundTrip")
-}
-
-// 小工具的保留 id
-do {
-    let a = w(.nowPlaying, .afterBar)
-    check(a.hitID == "__widget__\(a.id.uuidString)" && a.prevHitID == a.hitID + "__prev"
-          && a.nextHitID == a.hitID + "__next", "hitIDs")
 }
 
 // SystemStatsMath
@@ -159,22 +33,21 @@ do {
     check(SystemStatsMath.warningThreshold == 0.8, "warningThreshold")
 }
 
-// relayoutOnlyWhenRelevant：没有对应的小工具时，换歌 / 播放器开关 / 资料夹改名都不必重排
+// relayoutOnlyWhenRelevant：长相里没有对应的小工具时，换歌 / 播放器开关 / 资料夹改名都不必重排
 do {
-    let none: [TaskbarWidget] = []
-    let np = [w(.nowPlaying, .afterBar)]
-    let fd = [w(.folder(UUID()), .afterBar)]
-    let st = [w(.systemStats, .afterBar)]
-    check(!TaskbarWidgetList.needsRelayout(for: .track, widgets: none)
-          && !TaskbarWidgetList.needsRelayout(for: .player, widgets: none)
-          && !TaskbarWidgetList.needsRelayout(for: .folderNames, widgets: none), "relayoutSkippedWithoutWidgets")
-    check(TaskbarWidgetList.needsRelayout(for: .track, widgets: np)
-          && TaskbarWidgetList.needsRelayout(for: .player, widgets: np)
-          && !TaskbarWidgetList.needsRelayout(for: .folderNames, widgets: np), "relayoutNowPlayingOnly")
-    check(TaskbarWidgetList.needsRelayout(for: .folderNames, widgets: fd)
-          && !TaskbarWidgetList.needsRelayout(for: .track, widgets: fd), "relayoutFolderOnly")
-    check(!TaskbarWidgetList.needsRelayout(for: .track, widgets: st), "relayoutStatsIgnoresTrack")
-    check(TaskbarWidgetList.needsRelayout(for: .widgets, widgets: none), "relayoutWidgetListAlways")
+    func look(_ kinds: LookItem.Kind...) -> Look {
+        var look = Look()
+        look.items = [LookItem(kind: .apps)] + kinds.map { LookItem(kind: $0) }
+        return look
+    }
+    let none = look()
+    check(!WidgetChange.nowPlaying.affects(none) && !WidgetChange.folders.affects(none)
+          && !WidgetChange.salary.affects(none), "relayoutSkippedWithoutWidgets")
+    check(WidgetChange.nowPlaying.affects(look(.nowPlaying)), "relayoutOnTrackWithNowPlaying")
+    check(WidgetChange.folders.affects(look(.folder(UUID()))), "relayoutOnRenameWithFolder")
+    check(WidgetChange.salary.affects(look(.salary)), "relayoutOnSalaryWithSalary")
+    check(!WidgetChange.nowPlaying.affects(look(.systemStats)), "relayoutStatsIgnoresTrack")
+    check(WidgetChange.clock.affects(look(.clock)) && !WidgetChange.clock.affects(look(.salary)), "relayoutOnLocaleWithClock")
 }
 
 // MARK: 薪水累积器
@@ -221,13 +94,12 @@ do {
 }
 
 do {
-    func sw(_ t: CGFloat) -> CGFloat { TaskbarWidgetMetrics.width(.salary, iconOnly: false, barBaseHeight: 42,
-                                                                 folderName: nil, salaryTextWidth: t) }
+    let m = LookMetrics(.make(.plain))
+    func sw(_ t: CGFloat) -> CGFloat { m.widget(.salary, text: t, hasTrack: false) }
     check(sw(120) - sw(80) == 40, "salaryWidthFollowsSalaryDigits")
-    check(TaskbarWidgetMetrics.width(.salary, iconOnly: true, barBaseHeight: 42, folderName: nil) == 42, "salaryIconOnlyWidth")
-    check(TaskbarWidgetList.needsRelayout(for: .salary, widgets: [w(.salary, .afterBar)]), "needsRelayoutSalary")
-    check(!TaskbarWidgetList.needsRelayout(for: .salary, widgets: [w(.nowPlaying, .afterBar)]), "noRelayoutWithoutSalary")
-    check(!TaskbarWidgetList.canAdd(.salary, to: [w(.salary, .afterBar)]), "salaryOnlyOnce")
+    var icon = Look.make(.plain)
+    icon.widgets["salary"] = WidgetOptions(compact: true)
+    check(LookMetrics(icon).widget(.salary, text: 120, hasTrack: false) == 42, "salaryCompactWidth")
 }
 
 // 背景预热节流：所有萤幕的条共用一个闸门，10 秒最多放行一次
@@ -651,6 +523,8 @@ do {
     check(UsableArea.rect(screen: second, visible: CGRect(x: -2560, y: 350, width: 2560, height: 1365), dockAutohides: true)
           == CGRect(x: -2560, y: 300, width: 2560, height: 1415), "usableAreaOnSecondScreen")
 }
+
+runLookTests()
 
 if failures > 0 { print("\(failures) FAILED"); exit(1) }
 print("ALL PASS")

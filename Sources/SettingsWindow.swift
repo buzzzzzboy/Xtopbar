@@ -9,14 +9,28 @@ import UniformTypeIdentifiers
 /// accessory App（LSUIElement）里 `Settings` 场景无法被 `showSettingsWindow:`
 /// 稳定唤出，自建窗口可以直接控制尺寸、复用实例和激活行为。
 @MainActor
-final class SettingsWindowController {
+final class SettingsWindowController: ObservableObject {
 
     static let shared = SettingsWindowController()
 
     private var window: NSWindow?
+    /// 窗口开着没有。关掉之后视图还留着（下次打开停在同一页），靠它停掉预览
+    @Published private(set) var isOpen = false
+    private var closeObserver: NSObjectProtocol?
+
+    var screen: NSScreen? { window?.screen }
+
+    /// 设定窗口里正在打字的栏位放开焦点（打的字照样算数）
+    func endTextEditing() {
+        if let window, window.firstResponder is NSText { window.makeFirstResponder(nil) }
+    }
+
+    func owns(_ window: NSWindow) -> Bool { window === self.window }
 
     func show() {
         let window = existingOrNewWindow()
+        isOpen = true
+        Preferences.shared.tracksLookHistory = true
         NSApp.activate(ignoringOtherApps: true)
         window.center()
         window.makeKeyAndOrderFront(nil)
@@ -24,12 +38,18 @@ final class SettingsWindowController {
               + "level=\(window.level.rawValue) onScreens=\(window.isOnActiveSpace)")
     }
 
-    /// 打开并直接切到某一页（工作列小工具右键「在設定中調整…」）
-    func show(page: SettingsPage) {
+    struct PageRequest {
+        let page: SettingsPage
+        let selecting: LookItem.Kind?
+    }
+
+    /// 打开并直接切到某一页
+    /// - Parameter kind: 长相页要选取的元件（工作列小工具右键「在設定中調整…」）
+    func show(page: SettingsPage, selecting kind: LookItem.Kind? = nil) {
         show()
         // 晚一拍再发：窗口第一次建出来时 SettingsView 的 onReceive 还没订阅上，同步发会丢
         DispatchQueue.main.async {
-            NotificationCenter.default.post(name: Self.pageRequest, object: page)
+            NotificationCenter.default.post(name: Self.pageRequest, object: PageRequest(page: page, selecting: kind))
         }
     }
 
@@ -40,7 +60,7 @@ final class SettingsWindowController {
 
         let view = SettingsView(prefs: Preferences.shared)
         let hosting = NSHostingView(rootView: view)
-        hosting.frame = NSRect(x: 0, y: 0, width: 780, height: 680)
+        hosting.frame = NSRect(x: 0, y: 0, width: 1000, height: 740)
 
         // 同系统设定：侧栏从标题栏底下透上来（fullSizeContentView + 统一工具栏），
         // 标题栏里只留红绿灯，标题由右边内容的 navigationTitle 给
@@ -58,6 +78,16 @@ final class SettingsWindowController {
         window.titlebarSeparatorStyle = .automatic
         window.setFrameAutosaveName("XtopbarSettings")
         self.window = window
+        closeObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.willCloseNotification, object: window, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.isOpen = false
+                // 拖到一半的先存，复原记录只在窗口开着时有效
+                LiveLook.shared.commit()
+                Preferences.shared.tracksLookHistory = false
+            }
+        }
         return window
     }
 }
@@ -66,14 +96,15 @@ final class SettingsWindowController {
 
 /// 设置页分类（侧栏）。同系统设定：左边选类别，右边是这一类的分组表单
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case general, appearance, dock, apps, windows, about
+    case general, look, content, dock, apps, windows, about
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .general:    return "一般"
-        case .appearance: return "外觀"
+        case .look:       return "長相"
+        case .content:    return "內容"
         case .dock:       return "Dock 與開始選單"
         case .apps:       return "Apps"
         case .windows:    return "視窗"
@@ -84,7 +115,8 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .general:    return "gearshape"
-        case .appearance: return "paintbrush"
+        case .look:       return "paintbrush"
+        case .content:    return "pin"
         case .dock:       return "dock.rectangle"
         case .apps:       return "app.dashed"
         case .windows:    return "macwindow.on.rectangle"
@@ -97,6 +129,7 @@ struct SettingsView: View {
     @ObservedObject var prefs: Preferences
     @ObservedObject private var updater = Updater.shared
     @State private var page: SettingsPage = .general
+    @State private var lookSelection: LookItem.Kind = .apps
 
     var body: some View {
         NavigationSplitView {
@@ -106,23 +139,34 @@ struct SettingsView: View {
             }
             .navigationSplitViewColumnWidth(min: 180, ideal: 200, max: 240)
             .onReceive(NotificationCenter.default.publisher(for: SettingsWindowController.pageRequest)) { note in
-                if let requested = note.object as? SettingsPage { page = requested }
+                guard let request = note.object as? SettingsWindowController.PageRequest else { return }
+                page = request.page
+                if let kind = request.selecting { lookSelection = kind }
             }
         } detail: {
-            Form {
-                switch page {
-                case .general:    generalPage
-                case .appearance: appearancePage
-                case .dock:       dockPage
-                case .apps:       appsPage
-                case .windows:    windowsPage
-                case .about:      aboutPage
+            Group {
+                if page == .look {
+                    LookSettingsPage(prefs: prefs, selection: $lookSelection)
+                } else if page == .content {
+                    ContentSettingsPage(prefs: prefs)
+                } else {
+                    Form {
+                        switch page {
+                        case .general: generalPage
+                        case .look, .content: EmptyView()
+                        case .dock:    dockPage
+                        case .apps:    appsPage
+                        case .windows: windowsPage
+                        case .about:   aboutPage
+                        }
+                    }
+                    .formStyle(.grouped)
                 }
             }
-            .formStyle(.grouped)
             .navigationTitle(page.title)
         }
-        .frame(minWidth: 720, idealWidth: 780, minHeight: 520, idealHeight: 680)
+        // 长相页左右两栏选项加上预览，窄了挤不下
+        .frame(minWidth: 900, idealWidth: 1000, minHeight: 560, idealHeight: 740)
         // 1 秒一拍：授权是纯外部行为，没有通知可听，只能轮询刷新状态图标
         .onReceive(ticker) { _ in captureTick &+= 1 }
     }
@@ -205,21 +249,26 @@ struct SettingsView: View {
         }
     }
 
-    /// 外观：位置、显示与隐藏、样式、大小、透明度与动画
+    /// Dock 与开始菜单：点击行为、显示与隐藏、开始菜单、合并例外
     @ViewBuilder
-    private var appearancePage: some View {
-        Section("位置") {
-            Picker("Dock 位置", selection: $prefs.dockEdge) {
-                ForEach(DockEdge.allCases) { edge in
-                    Text(edge.title).tag(edge)
-                }
-            }
-            .pickerStyle(.segmented)
+    private var dockPage: some View {
+        Section("行為") {
+            Toggle("點選前景 App 最小化視窗", isOn: $prefs.clickToMinimize)
+                .toggleStyle(.switch)
 
-            Text(prefs.dockEdge.subtitle)
+            Text("點正在前景的 App 圖示：把它的視窗全部最小化；再點一次恢復。視窗預覽裡也能直接點回被最小化的視窗。需要「輔助使用」權限。")
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
 
+            Toggle("只顯示有視窗的 App", isOn: $prefs.onlyWindowedApps)
+                .toggleStyle(.switch)
+
+            Text("執行中但一個視窗都沒有的 App（比如關完視窗還掛著的 Safari、Finder）不顯示；最小化的視窗也算有視窗。固定到工作列的 App 始終顯示。需要「輔助使用」權限。")
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+        }
+
+        Section("系統 Dock") {
             Toggle("隱藏系統 Dock", isOn: $prefs.hideSystemDock)
                 .toggleStyle(.switch)
 
@@ -254,101 +303,16 @@ struct SettingsView: View {
             Text("停在頂部時：滑鼠頂到螢幕頂部中央多寬的範圍會喚出懸浮條（居中對齊），預設 120 pt ≈ 4 個狀態列圖示；外接螢幕上誤觸頻繁可調小，難喚出可調大。停在底部時：沿整條懸浮條的寬度頂底邊都能喚出，這裡的值只是下限。")
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
-        }
-
-        Section("樣式") {
-            Toggle("只顯示圖示（Dock 風格）", isOn: $prefs.iconOnly)
-                .toggleStyle(.switch)
-
-            Text("開：大圖示 + 執行指示點，名字懸停顯示。關：圖示 + 名稱的標籤。")
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-
-            WindowTitleAppsRow(prefs: prefs)
-
-            Picker("工作列按鈕", selection: $prefs.taskbarGrouping) {
-                ForEach(TaskbarGrouping.allCases) { mode in
-                    Text(mode.title).tag(mode)
-                }
-            }
-            .pickerStyle(.radioGroup)
-
-            Text(prefs.taskbarGrouping.subtitle
-                 + (prefs.taskbarGrouping == .always ? "" : "需要「輔助使用」權限，沒有時一律依 App 合併。"))
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-
-            Picker("背景材質", selection: $prefs.glassStyle) {
-                ForEach(GlassStyle.allCases) { style in
-                    Label(style.title, systemImage: style.symbol).tag(style)
-                }
-            }
-            .pickerStyle(.radioGroup)
-
-            Text(prefs.glassStyle.subtitle)
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-        }
-
-        Section("大小") {
-            HStack {
-                Text("介面縮放")
-                Slider(value: $prefs.uiScale, in: 0.8...1.3, step: 0.05)
-                Text(String(format: "%.0f%%", prefs.uiScale * 100))
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-                    .frame(width: 44, alignment: .trailing)
-            }
-
-            Text("懸浮條與視窗預覽的整體大小（80%–130%）。拖曳即時生效；也可以按住工作列左邊圓鈕旁的縫上下拖。")
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-        }
-
-        Section("其他") {
-            HStack {
-                Text("待機不透明度")
-                Slider(value: $prefs.idleOpacity, in: 0.4...1.0)
-                Text(String(format: "%.0f%%", prefs.idleOpacity * 100))
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-                    .frame(width: 44, alignment: .trailing)
-            }
 
             Toggle("進出場動畫", isOn: $prefs.animationsEnabled)
                 .toggleStyle(.switch)
         }
-    }
 
-    /// Dock 与开始菜单：点击行为、开始菜单、固定 / 隐藏的 App
-    @ViewBuilder
-    private var dockPage: some View {
-        Section("行為") {
-            Toggle("點選前景 App 最小化視窗", isOn: $prefs.clickToMinimize)
-                .toggleStyle(.switch)
-
-            Text("點正在前景的 App 圖示：把它的視窗全部最小化；再點一次恢復。視窗預覽裡也能直接點回被最小化的視窗。需要「輔助使用」權限。")
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-
-            Toggle("只顯示有視窗的 App", isOn: $prefs.onlyWindowedApps)
-                .toggleStyle(.switch)
-
-            Text("執行中但一個視窗都沒有的 App（比如關完視窗還掛著的 Safari、Finder）不顯示；最小化的視窗也算有視窗。固定到工作列的 App 始終顯示。需要「輔助使用」權限。")
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
+        Section("視窗名稱") {
+            WindowTitleAppsRow(prefs: prefs)
         }
 
-        TaskbarWidgetsSection(prefs: prefs)
-
         Section("開始選單") {
-            Toggle("顯示開始按鈕", isOn: $prefs.showStartButton)
-                .toggleStyle(.switch)
-
-            Text("條最左邊加一個 Windows 風格的開始按鈕：搜尋、已固定、最近使用、所有應用。")
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-
             LabeledContent("搜尋快捷鍵") {
                 HotKeyRecorder(key: $prefs.startSearchHotKey)
             }
@@ -368,9 +332,6 @@ struct SettingsView: View {
         }
 
         Section("Google 搜尋") {
-            Toggle("在工作列顯示搜尋按鈕", isOn: $prefs.showWebSearchButton)
-                .toggleStyle(.switch)
-
             LabeledContent("Google 搜尋快捷鍵") {
                 HotKeyRecorder(key: $prefs.webSearchHotKey)
             }
@@ -391,16 +352,8 @@ struct SettingsView: View {
 
         PinchGestureSection(prefs: prefs)
 
-        Section("固定與隱藏的 App") {
-            PinnedAppsRow(title: "固定到工作列", pins: $prefs.dockPins, reorderable: true)
-            PinnedAppsRow(title: "固定到開始選單", pins: $prefs.startPins, reorderable: true)
-
-            Text("在條上或開始選單裡右鍵任意 App →「固定到工作列 / 開始選單」。固定到工作列的 App 沒在執行也會留在條上，點一下即開啟。")
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-
-            HiddenAppsRow(prefs: prefs)
-            GroupingOverridesRow(prefs: prefs)
+        if !prefs.groupingOverrides.isEmpty {
+            Section { GroupingOverridesRow(prefs: prefs) }
         }
     }
 
@@ -565,7 +518,7 @@ struct SettingsView: View {
 
 /// 已隐藏的 App 列表：右键标签「隐藏此 App」的释放入口。
 /// 删除一项 → Preferences.hiddenApps 变化 → 控制器订阅里立刻重采，标签即时回来。
-private struct HiddenAppsRow: View {
+struct HiddenAppsRow: View {
     @ObservedObject var prefs: Preferences
 
     var body: some View {
@@ -632,7 +585,7 @@ private struct WindowTitleAppsRow: View {
                 .foregroundStyle(.secondary)
         }
         .padding(.vertical, 2)
-        .disabled(prefs.iconOnly)
+        .disabled(!prefs.look.apps.showNames)
         .onAppear {
             running = NSWorkspace.shared.runningApplications.compactMap { app in
                 guard app.activationPolicy == .regular, let bid = app.bundleIdentifier else { return nil }
@@ -870,7 +823,7 @@ private struct SearchHiddenAppsList: View {
 
 /// 固定的 App 列表（任务栏 / 开始菜单各一份）：移除、上下调整顺序。
 /// 改的是 Preferences 里的数组 → 控制器订阅里立刻重采，条上即时反映。
-private struct PinnedAppsRow: View {
+struct PinnedAppsRow: View {
     let title: String
     @Binding var pins: [PinnedApp]
     var reorderable: Bool = false
@@ -1029,8 +982,8 @@ private struct HotKeyRecorder: View {
     }
 }
 
-/// 薪水累积器的设定（在「工作列小工具」清单里加了它才出现）：月薪、币别、上下班、午休、上班日、小数位数
-private struct SalarySettings: View {
+/// 薪水累积器的设定（工作列上放了它，长相页选取时出现）：月薪、币别、上下班、午休、上班日、小数位数
+struct SalarySettings: View {
     @ObservedObject var prefs: Preferences
     @State private var expanded = true
 
@@ -1092,8 +1045,6 @@ private struct SalarySettings: View {
     }
 }
 
-/// 设定 → Dock 与开始菜单 →「工作列小工具」：一列一颗（名字 / 槽位 / 上下移 / 移除）+ 新增菜单。
-/// 直接改偏好（规则同 `AppCatalog` 那几个方法，都走 `TaskbarWidgetList`），条订阅偏好自己重排
 /// 触控板四／五指捏合：开关、手指数、打开什么；系统自己的捏合手势还开着时提示去关
 private struct PinchGestureSection: View {
     @ObservedObject var prefs: Preferences
@@ -1144,97 +1095,6 @@ private struct PinchGestureSection: View {
         .onAppear { systemPinchOn = PinchGesture.systemPinchGestureEnabled }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             systemPinchOn = PinchGesture.systemPinchGestureEnabled
-        }
-    }
-}
-
-private struct TaskbarWidgetsSection: View {
-    @ObservedObject var prefs: Preferences
-
-    var body: some View {
-        Section("工作列小工具") {
-            if prefs.taskbarWidgets.isEmpty {
-                Text("還沒有加入小工具")
-                    .foregroundStyle(.secondary)
-            }
-            ForEach(prefs.taskbarWidgets) { widget in
-                HStack(spacing: 8) {
-                    Label(name(widget), systemImage: symbol(widget))
-                    Spacer()
-                    Picker("位置", selection: Binding(
-                        get: { widget.slot },
-                        set: { prefs.taskbarWidgets = TaskbarWidgetList.moving(widget.id, to: $0, in: prefs.taskbarWidgets) }
-                    )) {
-                        ForEach(TaskbarWidgetSlot.allCases) { Text($0.title).tag($0) }
-                    }
-                    .labelsHidden()
-                    .fixedSize()
-                    Button { shift(widget, -1) } label: { Image(systemName: "chevron.up") }
-                        .help("在同一個位置裡往左移")
-                    Button { shift(widget, 1) } label: { Image(systemName: "chevron.down") }
-                        .help("在同一個位置裡往右移")
-                    Button { prefs.taskbarWidgets.removeAll { $0.id == widget.id } } label: {
-                        Image(systemName: "minus.circle")
-                    }
-                    .help("從工作列移除")
-                }
-                .buttonStyle(.borderless)
-            }
-
-            Menu("新增小工具") {
-                addButton("正在播放", .nowPlaying)
-                addButton("CPU 與記憶體", .systemStats)
-                addButton("薪水累積器", .salary)
-                Menu("資料夾") {
-                    if prefs.startFolders.isEmpty {
-                        Text("開始選單裡還沒有資料夾")
-                    }
-                    ForEach(prefs.startFolders) { folder in
-                        addButton(folder.name.isEmpty ? "未命名" : folder.name, .folder(folder.id))
-                    }
-                }
-            }
-            .fixedSize()
-
-            if prefs.taskbarWidgets.contains(where: { $0.kind == .salary }) {
-                SalarySettings(prefs: prefs)
-            }
-
-            Text("把正在播放、CPU 與記憶體、薪水累積器、開始選單的資料夾放到工作列上。位置可以選開始按鈕左右、搜尋右邊、工作列開頭 / 結尾或最右邊；在小工具上按右鍵也能調整。")
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-        }
-    }
-
-    private func addButton(_ title: String, _ kind: TaskbarWidget.Kind) -> some View {
-        Button(title) {
-            guard TaskbarWidgetList.canAdd(kind, to: prefs.taskbarWidgets) else { return }
-            prefs.taskbarWidgets.append(TaskbarWidget(kind: kind, slot: .afterBar))
-        }
-        .disabled(!TaskbarWidgetList.canAdd(kind, to: prefs.taskbarWidgets))
-    }
-
-    private func shift(_ widget: TaskbarWidget, _ offset: Int) {
-        prefs.taskbarWidgets = TaskbarWidgetList.shifting(widget.id, by: offset, in: prefs.taskbarWidgets)
-    }
-
-    private func name(_ widget: TaskbarWidget) -> String {
-        switch widget.kind {
-        case .nowPlaying: return "正在播放"
-        case .systemStats: return "CPU 與記憶體"
-        case .salary: return "薪水累積器"
-        case .folder(let id):
-            let name = prefs.startFolders.first { $0.id == id }?.name ?? ""
-            return "資料夾：" + (name.isEmpty ? "未命名" : name)
-        }
-    }
-
-    private func symbol(_ widget: TaskbarWidget) -> String {
-        switch widget.kind {
-        case .nowPlaying: return "music.note"
-        case .systemStats: return "cpu"
-        case .salary: return "dollarsign.circle"
-        case .folder: return "folder"
         }
     }
 }

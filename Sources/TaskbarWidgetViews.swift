@@ -2,130 +2,112 @@ import AppKit
 import SwiftUI
 import Combine
 
-/// 工作列小工具的现况（MainActor）：偏好里的清单 + 现在看不看得见 → 每个槽要画什么。
-/// 纯逻辑在 `TaskbarWidgets.swift`，这里只接上偏好和正在播放的状态
+/// 小工具的现况：现在看不看得见、画多宽。公式在 `LookMetrics`，这里只接上歌名、资料夹名、薪水这些会变的字
 @MainActor
 enum TaskbarWidgets {
-    static func current(hasTabs: Bool) -> WidgetArrangement {
-        let widgets = Preferences.shared.taskbarWidgets
-        guard !widgets.isEmpty else { return WidgetArrangement() }
-        return WidgetArrangement.arrange(widgets, isVisible: isVisible, hasTabs: hasTabs)
-    }
-
-    /// 正在播放：播放器没在跑就整颗藏起来（宽度归零）；其它一律看得见
-    static func isVisible(_ widget: TaskbarWidget) -> Bool {
-        switch widget.kind {
+    /// 播放器没在跑、目前这套内容里没有的资料夹：整颗藏起来，回来了再出现在原来的位置
+    static func isVisible(_ kind: LookItem.Kind) -> Bool {
+        switch kind {
         case .nowPlaying: return NowPlaying.shared.playerRunning
-        case .systemStats, .folder, .salary: return true
+        case .folder(let id): return Preferences.shared.startFolders.contains { $0.id == id }
+        case .apps, .start, .search, .systemStats, .salary, .clock: return true
         }
     }
 
-    /// 这颗小工具的估宽（未缩放的 pt），视图按 `TTLayout.s(baseWidth)` 定宽，和估算一致
-    static func baseWidth(_ widget: TaskbarWidget) -> CGFloat {
+    /// 估宽（未缩放的 pt），视图按 `m.s(width)` 定宽，和估算一致
+    static func width(_ kind: LookItem.Kind, _ m: LookMetrics, track: NowPlayingTrack?) -> CGFloat {
         let prefs = Preferences.shared
-        var name: String?
-        if case .folder(let id) = widget.kind { name = prefs.startFolders.first { $0.id == id }?.name }
-        let track = NowPlaying.shared.track
-        return TaskbarWidgetMetrics.width(widget.kind, iconOnly: prefs.iconOnly,
-                                          barBaseHeight: TTLayout.barBaseHeight, folderName: name,
-                                          hasTrack: track != nil,
-                                          titleWidth: track.map { nowPlayingTitleWidth($0.title) },
-                                          nameWidth: name.map { labelWidth($0.isEmpty ? "未命名" : $0) },
-                                          salaryTextWidth: widget.kind == .salary
-                                              ? salaryTextWidth(prefs.salary) : nil)
+        let size = m.look.options(for: kind).fontSize
+        var text: CGFloat?
+        switch kind {
+        case .nowPlaying:
+            text = track.map { labelWidth($0.title.isEmpty ? "未在播放" : $0.title, size: size) }
+        case .folder(let id):
+            text = prefs.folder(id).map { labelWidth($0.name.isEmpty ? "未命名" : $0.name, size: size) }
+        case .salary:
+            text = salaryTextWidth(prefs.salary, size: size)
+        case .clock:
+            text = clockTextWidth(m.look.options(for: kind))
+        case .apps, .start, .search, .systemStats:
+            break
+        }
+        return m.widget(kind, text: text, hasTrack: track != nil)
     }
 
-    /// 12pt medium 的字量出来的宽（未缩放），+3 余量同 `nowPlayingTitleWidth`
-    static func labelWidth(_ text: String) -> CGFloat {
-        let font = NSFont.systemFont(ofSize: 12, weight: .medium)
+    /// 小工具里的字量出来的宽（未缩放）。+3：字号按缩放取半 pt 时会比等比例略大
+    /// （例如 90% 下 10.8 → 11），留一点余量免得刚好量满被截成「…」
+    private static func labelWidth(_ text: String, size: CGFloat) -> CGFloat {
+        let font = NSFont.systemFont(ofSize: size, weight: .medium)
         return ceil((text as NSString).size(withAttributes: [.font: font]).width) + 3
     }
 
-    /// 薪水累积器最长时的字宽（未缩放），量法和 `SalaryWidgetView` 画的一致：「本月」10pt + 间距 3 +
-    /// 金额（本月最多 = 月薪）12pt medium 等宽数字。不能整串用比例字体量：SF 的「1」很窄，等宽画出来会比估的宽，
+    /// 薪水累积器最长时的字宽（未缩放），量法和 `SalaryWidgetView` 画的一致：「本月」小字 + 间距 3 +
+    /// 金额（本月最多 = 月薪）等宽数字。不能整串用比例字体量：SF 的「1」很窄，等宽画出来会比估的宽，
     /// 月薪像 11,111 时金额会被截成「…」。+3 余量同 `labelWidth`
-    static func salaryTextWidth(_ c: SalaryConfig) -> CGFloat {
+    private static func salaryTextWidth(_ c: SalaryConfig, size: CGFloat) -> CGFloat {
         var shown = c
         shown.hideAmount = false
         let amount = SalaryMath.format(Double(max(c.monthlySalary, 0)), shown) as NSString
-        let small = NSFont.systemFont(ofSize: 10, weight: .medium)
-        let mono = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+        let small = NSFont.systemFont(ofSize: size * 10 / 12, weight: .medium)
+        let mono = NSFont.monospacedDigitSystemFont(ofSize: size, weight: .medium)
         return ceil(("本月" as NSString).size(withAttributes: [.font: small]).width) + 3
             + ceil(amount.size(withAttributes: [.font: mono]).width) + 3
     }
 
-    /// 歌名在小工具里的宽（未缩放），字体同 `NowPlayingWidgetView`。+3：字号按缩放取半 pt 时
-    /// 会比等比例略大（例如 90% 下 10.8 → 11），留一点余量免得刚好量满被截成「…」
-    static func nowPlayingTitleWidth(_ title: String) -> CGFloat {
-        labelWidth(title.isEmpty ? "未在播放" : title)
+    /// 时钟全年最宽时的字宽（未缩放）。样本有一百多个，量过的记着；系统的语言或时制变了要清掉
+    private static func clockTextWidth(_ options: WidgetOptions) -> CGFloat {
+        let key = "\(options.fontSize) \(options.showDate) \(options.showWeekday)"
+        if let width = clockWidths[key] { return width }
+        let font = NSFont.monospacedDigitSystemFont(ofSize: options.fontSize, weight: .medium)
+        let width = ClockText.widthSamples(showDate: options.showDate, showWeekday: options.showWeekday,
+                                           locale: .autoupdatingCurrent)
+            .map { ceil(($0 as NSString).size(withAttributes: [.font: font]).width) }.max()! + 3
+        clockWidths[key] = width
+        return width
     }
+    private static var clockWidths: [String: CGFloat] = [:]
+    static func localeChanged() { clockWidths = [:] }
 }
 
-/// 条的横向版面：条左边条外的东西（槽 1 → 开始 → 槽 2 → 搜索 → 槽 3）、条内两端（槽 4、5）、
-/// 条右边条外（槽 6）。条外的每颗东西各带一道缝：左边的缝在它右边（最后一道就是调大小的把手），
-/// 右边的缝在它左边
-extension TTLayout {
-    /// 条外圆（开始 / 搜索）+ 左侧条外小工具，连各自右边的缝
-    @MainActor static func leftOuterBaseWidth(_ a: WidgetArrangement) -> CGFloat {
-        a.leftOuter.reduce(detachedStartBaseWidth) { $0 + TaskbarWidgets.baseWidth($1) + detachedStartBaseGap }
+extension LookItem.Kind {
+    /// 上报命中区域用的 id
+    @MainActor var hitID: String {
+        switch self {
+        case .start:  return AppCatalog.startButtonID
+        case .search: return AppCatalog.webSearchButtonID
+        default:      return "__widget__" + rawValue
+        }
     }
-
-    @MainActor static func leftOuterWidth(_ a: WidgetArrangement) -> CGFloat {
-        a.leftOuter.reduce(detachedStartWidth) { $0 + s(TaskbarWidgets.baseWidth($1)) + detachedStartGap }
-    }
-
-    /// 条右边条外的小工具（槽 6），连各自左边的缝
-    @MainActor static func rightOuterBaseWidth(_ a: WidgetArrangement) -> CGFloat {
-        a.afterBar.reduce(0) { $0 + TaskbarWidgets.baseWidth($1) + detachedStartBaseGap }
-    }
-
-    @MainActor static func rightOuterWidth(_ a: WidgetArrangement) -> CGFloat {
-        a.afterBar.reduce(0) { $0 + s(TaskbarWidgets.baseWidth($1)) + detachedStartGap }
-    }
-
-    /// 条内两端（槽 4、5）：不在滚动内容里，固定在条的玻璃内
-    @MainActor static func innerBaseWidth(_ a: WidgetArrangement) -> CGFloat {
-        (a.barLeading + a.barTrailing).reduce(0) { $0 + TaskbarWidgets.baseWidth($1) }
-    }
-
-    @MainActor static func innerWidth(_ a: WidgetArrangement) -> CGFloat {
-        (a.barLeading + a.barTrailing).reduce(0) { $0 + s(TaskbarWidgets.baseWidth($1)) }
-    }
-
-    @MainActor static func innerLeadingWidth(_ a: WidgetArrangement) -> CGFloat {
-        a.barLeading.reduce(0) { $0 + s(TaskbarWidgets.baseWidth($1)) }
-    }
-
-    /// 条左边条外一共几颗（开始 / 搜索圆 + 小工具）：> 0 才有调大小的把手
-    @MainActor static func leftOuterCount(_ a: WidgetArrangement) -> Int {
-        detachedCount + a.leftOuter.count
-    }
+    /// 正在播放两端的切歌键各报一块自己的命中区域
+    @MainActor var prevHitID: String { hitID + "__prev" }
+    @MainActor var nextHitID: String { hitID + "__next" }
 }
 
 /// 点到小工具的哪一块：正在播放两端是上一首 / 下一首，其它都算 `.main`
 enum WidgetPart { case main, previous, next }
 
-/// 一颗小工具在条上的外壳：按估宽定宽（和 `TTLayout` 的宽度描述对得上），条外的垫一颗胶囊玻璃，
-/// 条内的直接画在条的玻璃上。整颗的命中区域用 `widget.hitID` 上报（窗口坐标，同开始按钮）
+/// 一颗小工具在条上的外壳：按估宽定宽（和条宽算的是同一个数），自成一块的垫一颗玻璃，
+/// 连在别的元件旁边的直接画在那一块的玻璃上。整颗的命中区域用 `hitID` 上报（窗口坐标，同开始按钮）
 struct TaskbarWidgetItem: View {
-    let widget: TaskbarWidget
-    let inBar: Bool
+    let kind: LookItem.Kind
+    let ownGlass: Bool
     @ObservedObject var catalog: AppCatalog
     @ObservedObject var prefs: Preferences
 
+    @Environment(\.lookMetrics) private var m
+
     var body: some View {
-        let width = TTLayout.s(TaskbarWidgets.baseWidth(widget))
-        TaskbarWidgetContent(widget: widget, catalog: catalog, prefs: prefs)
-            .frame(width: width, height: TTLayout.barHeight)
+        TaskbarWidgetContent(kind: kind, catalog: catalog, prefs: prefs)
+            .frame(width: catalog.widgetWidth(kind, m), height: m.barHeight)
             .background {
-                if !inBar { GlassBackdrop(style: prefs.glassStyle, cornerRadius: TTLayout.barHeight / 2) }
+                if ownGlass { m.backdrop }
             }
-            .clipShape(Capsule(style: .continuous))
-            .contentShape(Capsule(style: .continuous))
+            .clipShape(m.shape)
+            .contentShape(m.shape)
             .background(
                 GeometryReader { geo in
                     Color.clear.preference(key: TabFramesKey.self,
-                                           value: [widget.hitID: geo.frame(in: .named(TabBarView.space))])
+                                           value: [kind.hitID: geo.frame(in: .named(TabBarView.space))])
                 }
             )
     }
@@ -151,14 +133,18 @@ extension View {
 
 /// 按种类分派
 struct TaskbarWidgetContent: View {
-    let widget: TaskbarWidget
+    let kind: LookItem.Kind
     @ObservedObject var catalog: AppCatalog
     @ObservedObject var prefs: Preferences
 
     var body: some View {
-        switch widget.kind {
+        switch kind {
+        case .apps, .start, .search:
+            EmptyView()
+        case .clock:
+            ClockWidgetView(catalog: catalog)
         case .nowPlaying:
-            NowPlayingWidgetView(widget: widget, catalog: catalog, prefs: prefs)
+            NowPlayingWidgetView(catalog: catalog, prefs: prefs, nowPlaying: catalog.nowPlaying)
         case .systemStats:
             SystemStatsWidgetView(catalog: catalog, prefs: prefs)
         case .salary:
@@ -169,30 +155,34 @@ struct TaskbarWidgetContent: View {
     }
 }
 
-/// 资料夹：2×2 迷你图标（同开始菜单的资料夹格），标签样式下旁边加名字。不显示数字，和「背景執行」小方块区分
+/// 资料夹：2×2 迷你图标（同开始菜单的资料夹格），旁边加名字（精简时不加）。不显示数字，和「背景執行」小方块区分
 struct FolderWidgetView: View {
     let folderID: UUID
     @ObservedObject var catalog: AppCatalog
     @ObservedObject var prefs: Preferences
 
-    private var folder: StartFolder? { prefs.startFolders.first { $0.id == folderID } }
+    @Environment(\.lookMetrics) private var m
+    private var kind: LookItem.Kind { .folder(folderID) }
+
+    private var folder: StartFolder? { prefs.folder(folderID) }
     private var name: String { folder.map { $0.name.isEmpty ? "未命名" : $0.name } ?? "資料夾" }
 
     var body: some View {
-        let side = TTLayout.barHeight * (prefs.iconOnly ? 0.62 : 0.6)
-        let spacing = TTLayout.s(2)
+        let compact = m.look.options(for: kind).compact
+        let side = m.barHeight * (compact ? 0.62 : 0.6)
+        let spacing = m.s(2)
         let icons = (folder.map(FolderWidgetCard.apps(in:)) ?? []).prefix(4).map { AppLibrary.shared.icon(for: $0.url) }
-        HStack(spacing: TTLayout.s(6)) {
+        HStack(spacing: m.s(6)) {
             FolderIconSquare(icons: Array(icons), mini: (side - spacing * 3) / 2, spacing: spacing,
-                             side: side, cornerRadius: TTLayout.s(7))
-            if !prefs.iconOnly {
+                             side: side, cornerRadius: m.s(7))
+            if !compact {
                 Text(name)
-                    .font(.system(size: TTLayout.font(12), weight: .medium))
+                    .font(.system(size: m.font(12, for: kind), weight: .medium))
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
         }
-        .padding(.horizontal, TTLayout.s(prefs.iconOnly ? 0 : 8))
+        .padding(.horizontal, m.s(compact ? 0 : 8))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .widgetHover(catalog)
         .help(name)
@@ -202,10 +192,13 @@ struct FolderWidgetView: View {
 /// 正在播放：`⏮ │ 封面 + 歌名 + ▶︎ │ ⏭`。中间整块就是播放 / 暂停键（指针一进来立刻亮），
 /// 两端各一颗切歌键，各自上报命中区域（先于整颗判断）
 struct NowPlayingWidgetView: View {
-    let widget: TaskbarWidget
     @ObservedObject var catalog: AppCatalog
     @ObservedObject var prefs: Preferences
-    @ObservedObject var nowPlaying = NowPlaying.shared
+    @ObservedObject var nowPlaying: NowPlaying
+
+    @Environment(\.lookMetrics) private var m
+    private let kind = LookItem.Kind.nowPlaying
+    private var compact: Bool { m.look.options(for: kind).compact }
 
     private var player: MediaPlayer? { nowPlaying.player ?? prefs.nowPlayingSource.player }
     private var hasTrack: Bool { nowPlaying.track != nil }
@@ -214,9 +207,9 @@ struct NowPlayingWidgetView: View {
         Group {
             if hasTrack {
                 HStack(spacing: 0) {
-                    skipKey("backward.fill", id: widget.prevHitID)
+                    skipKey("backward.fill", id: kind.prevHitID)
                     playArea
-                    skipKey("forward.fill", id: widget.nextHitID)
+                    skipKey("forward.fill", id: kind.nextHitID)
                 }
             } else {
                 // 没有曲目：缩成「播放器图标 + ▶」一小颗，整颗都是播放键，不画用不到的切歌键
@@ -226,21 +219,21 @@ struct NowPlayingWidgetView: View {
         .foregroundStyle(.primary)
     }
 
-    /// 中间的播放 / 暂停区：封面 + 歌名 + ▶。整颗的宽度按歌名量出来的宽定（见 `TaskbarWidgets.baseWidth`）
+    /// 中间的播放 / 暂停区：封面 + 歌名 + ▶。整颗的宽度按歌名量出来的宽定（见 `TaskbarWidgets.width`）
     private var playArea: some View {
-        HStack(spacing: TTLayout.s(6)) {
+        HStack(spacing: m.s(6)) {
             cover
-            if hasTrack && !prefs.iconOnly {
+            if hasTrack && !compact {
                 Text(title)
-                    .font(.system(size: TTLayout.font(12), weight: .medium))
+                    .font(.system(size: m.font(12, for: kind), weight: .medium))
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
             Image(systemName: nowPlaying.track?.playing == true ? "pause.fill" : "play.fill")
-                .font(.system(size: TTLayout.font(12), weight: .semibold))
-                .frame(width: TTLayout.s(14))
+                .font(.system(size: m.font(12, for: kind), weight: .semibold))
+                .frame(width: m.s(m.playIconSize))
         }
-        .padding(.horizontal, TTLayout.s(8))
+        .padding(.horizontal, m.s(8))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .widgetHover(catalog)
         .help(help)
@@ -258,7 +251,7 @@ struct NowPlayingWidgetView: View {
 
     @ViewBuilder
     private var cover: some View {
-        let size = TTLayout.s(prefs.iconOnly ? (hasTrack ? 36 : 30) : 18)
+        let size = m.s(m.coverSize(hasTrack: hasTrack))
         Group {
             if let art = nowPlaying.artwork {
                 Image(nsImage: art).resizable().interpolation(.high).aspectRatio(contentMode: .fill)
@@ -269,14 +262,14 @@ struct NowPlayingWidgetView: View {
             }
         }
         .frame(width: size, height: size)
-        .clipShape(RoundedRectangle(cornerRadius: TTLayout.s(prefs.iconOnly ? 8 : 4), style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: compact ? m.compact(8) : m.s(4), style: .continuous))
     }
 
     /// 切歌键：半个条高宽、整条高（只在有曲目时画）
     private func skipKey(_ symbol: String, id: String) -> some View {
         Image(systemName: symbol)
-            .font(.system(size: TTLayout.font(10), weight: .semibold))
-            .frame(width: TTLayout.barHeight / 2, height: TTLayout.barHeight)
+            .font(.system(size: m.font(10, for: kind), weight: .semibold))
+            .frame(width: m.barHeight / 2, height: m.barHeight)
             .widgetHover(catalog)
             .background(
                 GeometryReader { geo in
@@ -287,26 +280,29 @@ struct NowPlayingWidgetView: View {
     }
 }
 
-/// CPU／記憶體：标签样式下两组「标签 + 百分比」上排、迷你横条下排；只显示图标样式下两条竖条，数字进悬停提示。
+/// CPU／記憶體：两组「标签 + 百分比」上排、迷你横条下排；精简时两条竖条，数字进悬停提示。
 /// 超过 80% 用系统橘，不闪。显示着才取样（onAppear / onDisappear 引用计数）
 struct SystemStatsWidgetView: View {
     @ObservedObject var catalog: AppCatalog
     @ObservedObject var prefs: Preferences
     @ObservedObject var stats = SystemStats.shared
 
+    @Environment(\.lookMetrics) private var m
+    private let kind = LookItem.Kind.systemStats
+
     var body: some View {
         Group {
-            if prefs.iconOnly {
-                HStack(spacing: TTLayout.s(5)) {
+            if m.look.options(for: kind).compact {
+                HStack(spacing: m.compact(5)) {
                     verticalBar(stats.cpu)
                     verticalBar(stats.memory)
                 }
             } else {
-                HStack(spacing: TTLayout.s(10)) {
+                HStack(spacing: m.s(10)) {
                     group("CPU", stats.cpu)
                     group("記憶體", stats.memory)
                 }
-                .padding(.horizontal, TTLayout.s(8))
+                .padding(.horizontal, m.s(8))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -323,37 +319,39 @@ struct SystemStatsWidgetView: View {
     }
 
     private func group(_ label: String, _ value: Double) -> some View {
-        VStack(alignment: .leading, spacing: TTLayout.s(3)) {
-            HStack(spacing: TTLayout.s(4)) {
+        VStack(alignment: .leading, spacing: m.s(3)) {
+            HStack(spacing: m.s(4)) {
                 Text(label)
-                    .font(.system(size: TTLayout.font(10), weight: .medium))
+                    .font(.system(size: m.font(10, for: kind), weight: .medium))
                     .foregroundStyle(.secondary)
                 Text(percent(value))
-                    .font(.system(size: TTLayout.font(10.5), weight: .semibold).monospacedDigit())
+                    .font(.system(size: m.font(10.5, for: kind), weight: .semibold).monospacedDigit())
                     .foregroundStyle(tint(value))
+                    // 缩小时字号取半 pt，「100%」可能比定宽多出一点点：宁可往左凸出，不要折成两行
+                    .fixedSize()
                     // 定宽：数字位数变了整组也不跳
-                    .frame(width: TTLayout.s(28), alignment: .trailing)
+                    .frame(width: m.font(28, for: kind), alignment: .trailing)
             }
             Capsule().fill(.primary.opacity(0.12))
                 .overlay(alignment: .leading) {
                     GeometryReader { geo in
                         Capsule().fill(tint(value).opacity(value >= SystemStatsMath.warningThreshold ? 1 : 0.7))
-                            .frame(width: max(geo.size.width * value, TTLayout.s(3)))
+                            .frame(width: max(geo.size.width * value, m.s(3)))
                     }
                 }
-                .frame(height: TTLayout.s(3))
+                .frame(height: m.s(3))
         }
         .fixedSize()
     }
 
     private func verticalBar(_ value: Double) -> some View {
-        let height = TTLayout.s(26)
+        let height = m.compact(26)
         return Capsule().fill(.primary.opacity(0.12))
             .overlay(alignment: .bottom) {
                 Capsule().fill(tint(value).opacity(value >= SystemStatsMath.warningThreshold ? 1 : 0.7))
-                    .frame(height: max(height * value, TTLayout.s(4)))
+                    .frame(height: max(height * value, m.compact(4)))
             }
-            .frame(width: TTLayout.s(7), height: height)
+            .frame(width: m.compact(7), height: height)
     }
 }
 
@@ -411,42 +409,46 @@ final class SalaryTicker: ObservableObject {
 }
 
 /// 薪水累积器：`💰 NT$1,284.37`（本月模式前面加「本月」小字），金额等宽数字、紧贴图标；
-/// 宽度按月薪估（见 `TaskbarWidgets.baseWidth`），数字跳动不变宽。只显示图标样式只画图标
+/// 宽度按月薪估（见 `TaskbarWidgets.width`），数字跳动不变宽。精简时只画图标
 struct SalaryWidgetView: View {
     @ObservedObject var catalog: AppCatalog
     @ObservedObject var prefs: Preferences
     @ObservedObject var ticker = SalaryTicker.shared
 
+    @Environment(\.lookMetrics) private var m
+    private let kind = LookItem.Kind.salary
+
     var body: some View {
         let c = prefs.salary
-        let side = TTLayout.barHeight * 0.5
-        HStack(spacing: TTLayout.s(6)) {
+        let compact = m.look.options(for: kind).compact
+        let side = m.barHeight * 0.5
+        HStack(spacing: m.s(6)) {
             Image(systemName: "dollarsign.circle.fill")
                 .resizable()
                 .scaledToFit()
                 .frame(width: side, height: side)
                 .foregroundStyle(.green)
-            if !prefs.iconOnly {
-                HStack(spacing: TTLayout.s(3)) {
+            if !compact {
+                HStack(spacing: m.s(3)) {
                     if c.monthlySalary <= 0 {
                         Text("設定月薪")
-                            .font(.system(size: TTLayout.font(12), weight: .medium))
+                            .font(.system(size: m.font(12, for: kind), weight: .medium))
                             .foregroundStyle(.secondary)
                     } else {
                         if c.showMonth {
                             Text("本月")
-                                .font(.system(size: TTLayout.font(10), weight: .medium))
+                                .font(.system(size: m.font(10, for: kind), weight: .medium))
                                 .foregroundStyle(.secondary)
                         }
                         Text(SalaryMath.format(amount(c), c))
-                            .font(.system(size: TTLayout.font(12), weight: .medium).monospacedDigit())
+                            .font(.system(size: m.font(12, for: kind), weight: .medium).monospacedDigit())
                     }
                 }
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .padding(.horizontal, TTLayout.s(prefs.iconOnly ? 0 : 8))
+        .padding(.horizontal, m.s(compact ? 0 : 8))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .widgetHover(catalog)
         .help(tooltip(c))
@@ -468,22 +470,89 @@ struct SalaryWidgetView: View {
     }
 }
 
-/// 小工具的右键菜单（同标签右键的自绘菜单）：正在播放多一项开启播放器；共用「移到」/ 设定 / 移除
+/// 时钟的钟：有时钟在显示（引用计数 > 0）才跑，每分钟整醒一次；唤醒、改系统时间、换时区或语言立刻重算
+@MainActor
+final class ClockTicker: ObservableObject {
+    static let shared = ClockTicker()
+
+    @Published private(set) var now = Date()
+
+    private var users = 0
+    private var timer: Timer?
+    private var changes: AnyCancellable?
+
+    private init() {}
+
+    func retain() {
+        users += 1
+        guard users == 1 else { return }
+        let center = NotificationCenter.default
+        changes = Publishers.Merge4(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification),
+                                    center.publisher(for: .NSSystemClockDidChange),
+                                    center.publisher(for: .NSSystemTimeZoneDidChange),
+                                    center.publisher(for: NSLocale.currentLocaleDidChangeNotification))
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.tick() }
+        tick()
+    }
+
+    func release() {
+        users = max(0, users - 1)
+        guard users == 0 else { return }
+        timer?.invalidate()
+        timer = nil
+        changes = nil
+    }
+
+    private func tick() {
+        now = Date()
+        timer?.invalidate()
+        let t = Timer(fire: ClockText.nextMinute(after: now), interval: 0, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.tick() }
+        }
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
+    }
+}
+
+/// 时钟：日期、星期可以各自关掉，时间跟系统的 12 / 24 小时制。宽度按全年最宽的那个估，不会每分钟变
+struct ClockWidgetView: View {
+    @ObservedObject var catalog: AppCatalog
+    @ObservedObject var ticker = ClockTicker.shared
+
+    @Environment(\.lookMetrics) private var m
+
+    var body: some View {
+        let options = m.look.options(for: .clock)
+        Text(ClockText.string(ticker.now, showDate: options.showDate, showWeekday: options.showWeekday,
+                              locale: .autoupdatingCurrent, timeZone: .autoupdatingCurrent))
+            .font(.system(size: m.font(12, for: .clock), weight: .medium).monospacedDigit())
+            .lineLimit(1)
+            .padding(.horizontal, m.s(8))
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .widgetHover(catalog)
+            .help("按一下開啟「行事曆」")
+            .onAppear { ticker.retain() }
+            .onDisappear { ticker.release() }
+    }
+}
+
+/// 小工具的右键菜单（同标签右键的自绘菜单）：正在播放多一项开启播放器；共用左右移 / 设定 / 移除
 @MainActor
 enum TaskbarWidgetMenu {
-    static func items(for widget: TaskbarWidget, catalog: AppCatalog) -> [TaskbarMenuItem] {
+    static func items(for kind: LookItem.Kind, catalog: AppCatalog) -> [TaskbarMenuItem] {
         var items: [TaskbarMenuItem] = []
-        if widget.kind == .salary {
+        if kind == .salary {
             let prefs = Preferences.shared
             items.append(TaskbarMenuItem(title: "隱藏金額", checked: prefs.salary.hideAmount) {
                 prefs.salary.hideAmount.toggle()
             })
             items.append(TaskbarMenuItem(title: "薪資設定…", symbol: "dollarsign.circle") {
-                SettingsWindowController.shared.show(page: .dock)
+                SettingsWindowController.shared.show(page: .look, selecting: kind)
             })
             items.append(.separator)
         }
-        if case .nowPlaying = widget.kind {
+        if kind == .nowPlaying {
             let np = NowPlaying.shared
             if let player = np.player ?? Preferences.shared.nowPlayingSource.player {
                 items.append(TaskbarMenuItem(title: "開啟 \(player == .music ? "音樂" : player.title)",
@@ -491,19 +560,32 @@ enum TaskbarWidgetMenu {
                 items.append(.separator)
             }
         }
-        let moves = TaskbarWidgetSlot.allCases.map { slot in
-            TaskbarMenuItem(title: slot.title, checked: slot == widget.slot) {
-                catalog.moveTaskbarWidget(widget.id, to: slot)
-            }
-        }
-        items.append(TaskbarMenuItem(title: "移到", symbol: "arrow.left.arrow.right", children: moves))
+        // 和画面上看得见的那个邻居换位置：中间夹着藏起来的元件时，不会按了没反应
+        let shown = catalog.pieces().flatMap(\.kinds)
+        let index = shown.firstIndex(of: kind)
+        items.append(move("往左移", symbol: "arrow.left", kind, past: index.flatMap { $0 > 0 ? shown[$0 - 1] : nil }))
+        items.append(move("往右移", symbol: "arrow.right", kind,
+                          past: index.flatMap { $0 + 1 < shown.count ? shown[$0 + 1] : nil }))
         items.append(TaskbarMenuItem(title: "在設定中調整…", symbol: "gearshape") {
-            SettingsWindowController.shared.show(page: .dock)
+            SettingsWindowController.shared.show(page: .look, selecting: kind)
         })
         items.append(.separator)
         items.append(TaskbarMenuItem(title: "從工作列移除", symbol: "minus.circle") {
-            catalog.removeTaskbarWidget(widget.id)
+            Preferences.shared.editLook { $0.items = LookEditing.remove(kind, from: $0.items) }
         })
         return items
+    }
+
+    /// - Parameter neighbour: nil = 已经到头，变灰不能按
+    private static func move(_ title: String, symbol: String, _ kind: LookItem.Kind,
+                             past neighbour: LookItem.Kind?) -> TaskbarMenuItem {
+        TaskbarMenuItem(title: title, symbol: symbol, dimmed: neighbour == nil, action: neighbour.map { neighbour in
+            {
+                Preferences.shared.editLook { look in
+                    guard let target = look.items.firstIndex(where: { $0.kind == neighbour }) else { return }
+                    look.items = LookEditing.move(kind, to: target, in: look.items)
+                }
+            }
+        })
     }
 }

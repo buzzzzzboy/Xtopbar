@@ -1,40 +1,6 @@
 import AppKit
 import Combine
 
-/// 悬浮条 / 预览面板的背景材质。
-enum GlassStyle: String, CaseIterable, Identifiable {
-    case liquid
-    case frosted
-    case solid
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .liquid:  return "液態玻璃"
-        case .frosted: return "毛玻璃"
-        case .solid:   return "純色"
-        }
-    }
-
-    var subtitle: String {
-        switch self {
-        case .liquid:  return "macOS 26/27 原生材質，隨系統外觀與「降低透明度」自動調節"
-        case .frosted: return "經典 HUD 毛玻璃"
-        case .solid:   return "不透明底色，最省 GPU"
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .liquid:  return "drop.circle"
-        case .frosted: return "square.on.square.dashed"
-        case .solid:   return "square.fill"
-        }
-    }
-}
-
-
 /// 顶部热区（鼠标顶到屏幕顶部唤出的那块区域）落在哪块屏。
 ///
 /// 做成三选一而不是写死：多屏下"主显示器"本身就有两种意思 ——
@@ -68,61 +34,6 @@ enum HotZoneScreen: String, CaseIterable, Identifiable {
     }
 }
 
-/// 悬浮条停靠在屏幕哪条边。
-///
-/// 底部 = macOS Dock 的替代品（鼠标顶到屏幕底边唤出，或常驻）；
-/// 顶部 = 早先的顶部切换条（鼠标顶到菜单栏中央唤出）。
-/// 工作列按钮怎么合并（同 Windows「合併工作列按鈕」）
-enum TaskbarGrouping: String, CaseIterable, Identifiable {
-    /// 默认：每扇窗口一格，条放不下了才把同一个 App 的合成一格
-    case whenFull
-    /// 每扇窗口一格，放不下就缩窄按钮，再不够就横向滚动
-    case never
-    /// 一个 App 一格 + 窗口数圆圈（原来的行为）
-    case always
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .whenFull: return "擠滿時才合併"
-        case .never:    return "永不合併"
-        case .always:   return "依 App 合併"
-        }
-    }
-
-    var subtitle: String {
-        switch self {
-        case .whenFull: return "每扇視窗各一個按鈕（同 Windows Vista），放不下時才把同一個 App 的視窗合併成一格。"
-        case .never:    return "每扇視窗各一個按鈕，放不下就縮窄按鈕，再不夠就左右捲動。"
-        case .always:   return "一個 App 一格，圖示角落的數字是視窗數。"
-        }
-    }
-}
-
-enum DockEdge: String, CaseIterable, Identifiable {
-    case top      // 原版顶部切换条
-    case bottom   // 默认：Dock 风格
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .bottom: return "底部（Dock）"
-        case .top:    return "頂部"
-        }
-    }
-
-    var subtitle: String {
-        switch self {
-        case .bottom:
-            return "停在螢幕底部，可以當 Dock 用；視窗預覽和開始選單向上彈出。不會擋住系統 Dock：Dock 常駐時條停在它上方；建議開啟下面的「隱藏系統 Dock」，條就貼著螢幕底部，滑鼠頂到底邊喚出 Dock 時，Dock 會蓋在條上面，照常可以用。"
-        case .top:
-            return "停在選單列下方，滑鼠頂到螢幕頂部中央喚出。視窗預覽和開始選單向下彈出。"
-        }
-    }
-}
-
 /// 开始菜单「所有应用」的排序
 enum StartMenuSort: String, CaseIterable, Identifiable {
     case name       // 按名称 A–Z（中文按拼音首字母）
@@ -140,19 +51,6 @@ enum StartMenuSort: String, CaseIterable, Identifiable {
     }
 }
 
-/// 一个被固定的 App（任务栏 / 开始菜单各一份列表）。
-///
-/// 存路径是为了 App 没在运行时也能画图标、能启动；
-/// 存名字是为了 App 被删掉之后设置里还能认出它是谁。
-struct PinnedApp: Codable, Equatable, Identifiable {
-    let bundleID: String
-    let path: String
-    let name: String
-
-    var id: String { bundleID }
-    var url: URL { URL(fileURLWithPath: path) }
-}
-
 /// 开始菜单索引额外扫描的目录（设置「Apps」→「App 來源」里加的）。
 /// 内建的那几个目录（见 `AppLibrary.defaultRoots`）不在这里，总是会扫
 struct AppSource: Codable, Equatable, Identifiable {
@@ -161,13 +59,6 @@ struct AppSource: Codable, Equatable, Identifiable {
     var enabled = true
 
     var url: URL { URL(fileURLWithPath: path) }
-}
-
-/// 开始菜单里的一个文件夹：自己起名、自己往里放 App，和「已固定」各管各的
-struct StartFolder: Codable, Equatable, Identifiable {
-    var id = UUID()
-    var name: String
-    var apps: [PinnedApp] = []
 }
 
 /// 全局偏好：集中管理 UserDefaults 读写，视图与控制器都订阅它。
@@ -187,8 +78,6 @@ final class Preferences: ObservableObject {
         static let previewMode    = "previewMode"
         static let previewSingleWindowApps = "previewSingleWindowApps"
         static let hideMinimized = "hideMinimizedWindows"
-        static let glassStyle    = "glassStyle"
-        static let idleOpacity   = "idleOpacity"
         static let showStatusItem = "showStatusItem"
         static let barEnabled     = "barEnabled"
         static let animations    = "animationsEnabled"
@@ -196,16 +85,28 @@ final class Preferences: ObservableObject {
         static let hotZoneScreen = "hotZoneScreen"
         static let windowSwitcherEnabled = "windowSwitcherEnabled"
         static let hiddenApps    = "hiddenApps"
-        static let uiScale       = "uiScale"
         static let autoCheckUpdates = "autoCheckUpdates"
         static let ignoredVersion   = "ignoredVersion"
-        static let dockEdge      = "dockEdge"
         static let dockPins      = "dockPins"
         static let startPins     = "startPins"
         static let startFolders  = "startFolders"
-        static let taskbarWidgets = "taskbarWidgets"
         static let salaryConfig = "salaryConfig"
         static let startOrder    = "startOrder"
+        static let looks         = "looks"
+        static let currentLookID = "currentLookID"
+        static let contents      = "contents"
+        static let currentContentID = "currentContentID"
+        // 以下九个 v2.19.1 以前用：只在搬迁成长相时读，不再写，也不删（降版还能用）
+        static let glassStyle    = "glassStyle"
+        static let idleOpacity   = "idleOpacity"
+        static let uiScale       = "uiScale"
+        static let dockEdge      = "dockEdge"
+        static let taskbarWidgets = "taskbarWidgets"
+        static let iconOnly      = "iconOnly"
+        static let taskbarGrouping = "taskbarGrouping"
+        static let showStartButton = "showStartButton"
+        static let showWebSearchButton = "showWebSearchButton"
+        // 旧的到此为止
         static let runningOrder  = "runningTabOrder"
         static let nowPlayingSource = "nowPlayingSource"
         static let recentApps    = "recentApps"
@@ -216,13 +117,9 @@ final class Preferences: ObservableObject {
         static let pinchEnabled  = "pinchEnabled"
         static let pinchMinFingers = "pinchMinFingers"
         static let pinchAction   = "pinchAction"
-        static let iconOnly      = "iconOnly"
-        static let taskbarGrouping = "taskbarGrouping"
         static let groupingOverrides = "groupingOverrides"
         static let windowTitleApps = "windowTitleApps"
         static let onlyWindowedApps = "onlyWindowedApps"
-        static let showStartButton = "showStartButton"
-        static let showWebSearchButton = "showWebSearchButton"
         static let hideSystemDock = "hideSystemDock"
         static let avoidWindows  = "avoidWindows"
         static let allScreens    = "allScreens"
@@ -236,7 +133,15 @@ final class Preferences: ObservableObject {
         static let savedDockDelay    = "savedSystemDockDelay"
     }
 
-    private let d = UserDefaults.standard
+    /// `--defaults-suite <名称>`：开发 / 测试时整份设定换到另一个域，不碰使用者真正的设定
+    static let suiteName: String? = {
+        let args = CommandLine.arguments
+        guard let i = args.firstIndex(of: "--defaults-suite"), args.indices.contains(i + 1) else { return nil }
+        return args[i + 1]
+    }()
+    /// 整个 App 的 UserDefaults 都从这里拿，`--defaults-suite` 才换得干净
+    static let store = suiteName.flatMap { UserDefaults(suiteName: $0) } ?? .standard
+    private let d = store
 
     /// 鼠标离开后多久隐藏。0 = 常驻不隐藏。
     @Published var hideDelay: Double = 0.2 {
@@ -257,16 +162,6 @@ final class Preferences: ObservableObject {
     /// 预览里只列「已打开」的窗口，最小化的不列
     @Published var hideMinimizedWindows: Bool = false {
         didSet { d.set(hideMinimizedWindows, forKey: Key.hideMinimized) }
-    }
-
-    /// 背景材质
-    @Published var glassStyle: GlassStyle = .liquid {
-        didSet { d.set(glassStyle.rawValue, forKey: Key.glassStyle) }
-    }
-
-    /// 待机（无鼠标悬停）时的不透明度；悬停时固定拉到 1.0
-    @Published var idleOpacity: Double = 0.86 {
-        didSet { d.set(idleOpacity, forKey: Key.idleOpacity) }
     }
 
     /// 是否在系统状态栏显示图标
@@ -310,22 +205,8 @@ final class Preferences: ObservableObject {
     /// 不退出也不动它们的窗口；在设置的「已隐藏的 App」里可释放。
     /// 存字典而不是纯 id 集合：App 一旦退出，名字就只能靠这里留档了。
     @Published var hiddenApps: [String: String] = [:] {
-        didSet { d.set(hiddenApps, forKey: Key.hiddenApps) }
+        didSet { d.set(hiddenApps, forKey: Key.hiddenApps); noteContentChange() }
     }
-
-    /// 界面整体缩放（悬浮条 + 预览面板）。0.8–1.3：
-    /// 再小图标和文字糊成一团，再大预览会顶到屏幕半高，都失去意义。
-    /// 缩放的是布局常量本身而不是 scaleEffect 渲染变换 ——
-    /// 后者不会改变 GeometryReader 上报的命中区域，点击会错位。
-    @Published var uiScale: Double = 1.0 {
-        didSet {
-            // 双保险钳制：滑杆之外（比如手改 defaults）也别越界
-            let clamped = min(max(uiScale, 0.8), 1.3)
-            if clamped != uiScale { uiScale = clamped; return }
-            d.set(uiScale, forKey: Key.uiScale)
-        }
-    }
-
 
     /// 启动后自动去 GitHub Releases 看一眼有没有新版本（每小时最多一次）
     @Published var autoCheckUpdates: Bool = true {
@@ -338,26 +219,21 @@ final class Preferences: ObservableObject {
         didSet { d.set(ignoredVersion, forKey: Key.ignoredVersion) }
     }
 
-    /// 悬浮条停靠边。默认顶部（原版外观）；改成底部就能当 Dock 用。
-    @Published var dockEdge: DockEdge = .bottom {
-        didSet { d.set(dockEdge.rawValue, forKey: Key.dockEdge) }
-    }
-
     /// 固定到任务栏的 App（顺序即显示顺序）。没在运行也常驻在条上，点一下启动。
     @Published var dockPins: [PinnedApp] = [] {
-        didSet { Self.save(dockPins, key: Key.dockPins, to: d) }
+        didSet { Self.save(dockPins, key: Key.dockPins, to: d); noteContentChange() }
     }
 
     /// 固定到开始菜单的 App（顺序即网格顺序）。和任务栏各管各的，同 Windows。
     @Published var startPins: [PinnedApp] = [] {
-        didSet { Self.save(startPins, key: Key.startPins, to: d) }
+        didSet { Self.save(startPins, key: Key.startPins, to: d); noteContentChange() }
     }
 
     /// 开始菜单「已固定」网格里 App 与文件夹混排的顺序（App 用 bundle id，
     /// 文件夹用 `folder:<uuid>`）。只记「哪一格是文件夹」，App 格按 startPins 的顺序填，
     /// 见 `AppCatalog.startGridKeys`
     @Published var startOrder: [String] = [] {
-        didSet { d.set(startOrder, forKey: Key.startOrder) }
+        didSet { d.set(startOrder, forKey: Key.startOrder); noteContentChange() }
     }
 
     /// 条上「运行中」那组被用户拖动排过的顺序（bundle id）。
@@ -365,14 +241,6 @@ final class Preferences: ObservableObject {
     /// App 退出后从这里剔掉，再开时回到最右边（同 Windows 任务栏）。
     @Published var runningOrder: [String] = [] {
         didSet { d.set(runningOrder, forKey: Key.runningOrder) }
-    }
-
-    /// 工作列小工具：数组顺序 = 同一个槽里由左到右。默认空，没加过就什么都不变
-    @Published var taskbarWidgets: [TaskbarWidget] = [] {
-        didSet {
-            guard taskbarWidgets != oldValue else { return }
-            if let data = try? JSONEncoder().encode(taskbarWidgets) { d.set(data, forKey: Key.taskbarWidgets) }
-        }
     }
 
     /// 薪水累积器小工具的设定（只存在本机）
@@ -387,6 +255,7 @@ final class Preferences: ObservableObject {
     @Published var startFolders: [StartFolder] = [] {
         didSet {
             if let data = try? JSONEncoder().encode(startFolders) { d.set(data, forKey: Key.startFolders) }
+            noteContentChange()
         }
     }
 
@@ -441,24 +310,8 @@ final class Preferences: ObservableObject {
         didSet { d.set(pinchAction.rawValue, forKey: Key.pinchAction) }
     }
 
-    /// 只显示图标（Dock 风格大图标，名字放到悬停提示里）。关掉 = 图标 + 名称的标签。
-    @Published var iconOnly: Bool = false {
-        didSet { d.set(iconOnly, forKey: Key.iconOnly) }
-    }
-
-    /// 同组相邻两个按钮之间的距离（未缩放的 pt）。同 iOS tab bar，标签之间不画分隔线
-    var tabGap: CGFloat { 4 }
-
-    /// 两组（固定 / 运行中）之间的距离（未缩放的 pt），同 `tabGap`
-    var groupGap: CGFloat { 4 }
-
-    /// 工作列按钮的合并方式。图标 + 名称、只显示图标两种样式都照它走；没有辅助功能权限时一律按 App 合并
-    @Published var taskbarGrouping: TaskbarGrouping = .whenFull {
-        didSet { d.set(taskbarGrouping.rawValue, forKey: Key.taskbarGrouping) }
-    }
-
     /// 个别 App 的合并例外（bundle id → `.always` 一律合并 / `.never` 永不合并）。
-    /// 不在表里 = 跟随 `taskbarGrouping`。右键标签「視窗按鈕」改，设置 → Dock 里改回
+    /// 不在表里 = 跟随长相里的合并方式。右键标签「視窗按鈕」改，设置 → Dock 里改回
     @Published var groupingOverrides: [String: TaskbarGrouping] = [:] {
         didSet { d.set(groupingOverrides.mapValues(\.rawValue), forKey: Key.groupingOverrides) }
     }
@@ -467,15 +320,6 @@ final class Preferences: ObservableObject {
     /// 不在表里 = 按钮上只写 App 名（默认）。设置 → Dock 勾选，或右键标签「顯示視窗名稱」
     @Published var windowTitleApps: [String: String] = [:] {
         didSet { d.set(windowTitleApps, forKey: Key.windowTitleApps) }
-    }
-
-    /// 条最左边显示开始按钮（Windows 风格开始菜单）。默认关：保持原版外观。
-    @Published var showStartButton: Bool = true {
-        didSet { d.set(showStartButton, forKey: Key.showStartButton) }
-    }
-
-    @Published var showWebSearchButton: Bool = true {
-        didSet { d.set(showWebSearchButton, forKey: Key.showWebSearchButton) }
     }
 
     /// 只显示有窗口的 App：运行中但一个窗口都没有的（关完窗口还挂着的 Safari、访达…）不上条。
@@ -554,6 +398,176 @@ final class Preferences: ObservableObject {
         set { d.set(newValue, forKey: "savedSystemDockValid") }
     }
 
+    // MARK: - 长相与内容
+
+    /// 还在 init 里：载入时的赋值也会走 didSet，这时候不能回写
+    private var isLoaded = false
+
+    /// 存起来的每一套长相。改它一律走 `editLooks` / `editLook`
+    @Published private(set) var lookLibrary = LookLibrary(looks: [], currentID: nil) {
+        didSet { if isLoaded, lookLibrary != oldValue { saveLooks() } }
+    }
+
+    /// 存起来的每一套内容。现在这套的五个栏位（`dockPins`、`startPins`、`startOrder`、`startFolders`、
+    /// `hiddenApps`）照旧直接改，这里会跟着更新；换套、增删走 `editContents`
+    @Published private(set) var contentLibrary = ContentLibrary(sets: [], currentID: nil, working: ContentSet(name: "平常")) {
+        didSet {
+            guard isLoaded, contentLibrary != oldValue else { return }
+            saveContents()
+            // 资料夹从所有内容里都消失了，才把工作列上对应的小工具清掉。不算使用者改长相，不记复原
+            guard !oldValue.folderIDs.isSubset(of: contentLibrary.folderIDs) else { return }
+            lookLibrary = pruned(lookLibrary)
+        }
+    }
+
+    /// 现在该画的长相：拖动中是临时的那份
+    var look: Look { LiveLook.shared.value ?? lookLibrary.current }
+
+    // 其他地方（浮窗、右键菜单、设定页）常用的几项，直接读写现在这套长相
+
+    /// 界面整体缩放（悬浮条 + 预览面板）。0.8–1.3：
+    /// 再小图标和文字糊成一团，再大预览会顶到屏幕半高，都失去意义。
+    /// 缩放的是布局常量本身而不是 scaleEffect 渲染变换 ——
+    /// 后者不会改变 GeometryReader 上报的命中区域，点击会错位。
+    var uiScale: Double { get { look.scale } set { editLook { $0.scale = newValue } } }
+    var dockEdge: DockEdge { get { look.edge } set { editLook { $0.edge = newValue } } }
+    var glassStyle: GlassStyle { get { look.glassStyle } set { editLook { $0.glassStyle = newValue } } }
+    /// 待机（无鼠标悬停）时的不透明度；悬停时固定拉到 1.0
+    var idleOpacity: Double { get { look.idleOpacity } set { editLook { $0.idleOpacity = newValue } } }
+    /// 工作列按钮的合并方式。没有辅助功能权限时一律按 App 合并
+    var taskbarGrouping: TaskbarGrouping { get { look.apps.grouping } set { editLook { $0.apps.grouping = newValue } } }
+
+    /// 复原记录。只在设定窗口开着时记，关掉就清空
+    @Published private(set) var lookHistory = LookHistory()
+    var tracksLookHistory = false {
+        didSet { if !tracksLookHistory { lookHistory.clear() } }
+    }
+
+    func editLooks(_ body: (inout LookLibrary) -> Void) {
+        // 拖到一半的先存回它自己那套，不然会跟着跑到新选的那套
+        LiveLook.shared.commit()
+        changeLooks(body)
+    }
+
+    func editLook(_ body: (inout Look) -> Void) { editLooks { $0.update(body) } }
+
+    /// 只给 `LiveLook.commit` 用
+    func saveLive(_ look: Look) { changeLooks { $0.replace(look) } }
+
+    private func changeLooks(_ body: (inout LookLibrary) -> Void) {
+        let before = lookLibrary
+        var next = before
+        body(&next)
+        next = pruned(next)
+        guard next != before else { return }
+        if tracksLookHistory { lookHistory.record(before) }
+        lookLibrary = next
+    }
+
+    func undoLooks() {
+        LiveLook.shared.commit()
+        if let previous = lookHistory.undo(from: lookLibrary) { lookLibrary = pruned(previous) }
+    }
+
+    func redoLooks() {
+        LiveLook.shared.commit()
+        if let next = lookHistory.redo(from: lookLibrary) { lookLibrary = pruned(next) }
+    }
+
+    private func pruned(_ library: LookLibrary) -> LookLibrary {
+        var library = library
+        library.pruneFolders(existing: contentLibrary.folderIDs)
+        return library
+    }
+
+    /// 先找现在这套内容，没有再从别套找（预览和设定页要写得出名字）
+    func folder(_ id: UUID) -> StartFolder? {
+        startFolders.first { $0.id == id } ?? contentLibrary.sets.lazy.flatMap(\.startFolders).first { $0.id == id }
+    }
+
+    func selectContent(_ id: UUID) { editContents { $0.select(id) } }
+
+    /// 换套、增删、改名。现在这套换了的话五个栏位整组换掉，换的期间不回写，免得把一半新一半旧存进去
+    func editContents(_ body: (inout ContentLibrary) -> Void) {
+        var next = contentLibrary
+        body(&next)
+        guard next != contentLibrary else { return }
+        if next.currentID != contentLibrary.currentID { willSwitchContent.send() }
+        isSwitchingContent = true
+        let set = next.current
+        if dockPins != set.dockPins { dockPins = set.dockPins }
+        if startPins != set.startPins { startPins = set.startPins }
+        if startFolders != set.startFolders { startFolders = set.startFolders }
+        if startOrder != set.startOrder { startOrder = set.startOrder }
+        if hiddenApps != set.hiddenApps { hiddenApps = set.hiddenApps }
+        isSwitchingContent = false
+        contentLibrary = next
+    }
+
+    /// 要换成另一套内容了，栏位还没动：开着的浮窗先收起来（可能正开着新内容里没有的资料夹）
+    let willSwitchContent = PassthroughSubject<Void, Never>()
+
+    private var isSwitchingContent = false
+
+    /// 五个栏位现在的样子
+    private var workingContent: ContentSet {
+        ContentSet(name: "平常", dockPins: dockPins, startPins: startPins, startOrder: startOrder,
+                   startFolders: startFolders, hiddenApps: hiddenApps)
+    }
+
+    private func noteContentChange() {
+        guard isLoaded, !isSwitchingContent else { return }
+        contentLibrary.updateCurrent { $0 = $0.taking(workingContent) }
+    }
+
+    private func saveLooks() {
+        if let data = try? JSONEncoder().encode(lookLibrary.looks) { d.set(data, forKey: Key.looks) }
+        d.set(lookLibrary.currentID.uuidString, forKey: Key.currentLookID)
+    }
+
+    private func saveContents() {
+        if let data = try? JSONEncoder().encode(contentLibrary.sets) { d.set(data, forKey: Key.contents) }
+        d.set(contentLibrary.currentID.uuidString, forKey: Key.currentContentID)
+    }
+
+    /// v2.19.1 以前的外观设定。没写过的 key 用当时的默认值
+    private func legacyLook() -> LegacyLook {
+        func bool(_ key: String, _ fallback: Bool) -> Bool { d.object(forKey: key) != nil ? d.bool(forKey: key) : fallback }
+        func number(_ key: String, _ fallback: Double) -> Double { d.object(forKey: key) != nil ? d.double(forKey: key) : fallback }
+        return LegacyLook(
+            edge: d.string(forKey: Key.dockEdge).flatMap(DockEdge.init) ?? .bottom,
+            scale: number(Key.uiScale, 1),
+            glassStyle: d.string(forKey: Key.glassStyle).flatMap(GlassStyle.init) ?? .liquid,
+            idleOpacity: number(Key.idleOpacity, 0.86),
+            grouping: d.string(forKey: Key.taskbarGrouping).flatMap(TaskbarGrouping.init) ?? .whenFull,
+            iconOnly: bool(Key.iconOnly, false),
+            showStart: bool(Key.showStartButton, true),
+            showSearch: bool(Key.showWebSearchButton, true),
+            widgets: d.data(forKey: Key.taskbarWidgets)
+                .flatMap { try? JSONDecoder().decode([TaskbarWidget].self, from: $0) } ?? [])
+    }
+
+    /// 旧栏位都读完之后才呼叫：第一次启动新版要拿它们组成第一套
+    private func loadLooksAndContents() {
+        func list<T: Decodable>(_ key: String) -> [T] {
+            guard let data = d.data(forKey: key) else { return [] }
+            return ((try? JSONDecoder().decode([Lossy<T>].self, from: data)) ?? []).compactMap(\.value)
+        }
+        func id(_ key: String) -> UUID? { d.string(forKey: key).flatMap(UUID.init(uuidString:)) }
+
+        contentLibrary = ContentLibrary(sets: list(Key.contents), currentID: id(Key.currentContentID), working: workingContent)
+        if d.object(forKey: Key.looks) == nil {
+            lookLibrary = pruned(LookMigration.library(from: legacyLook()))
+        } else {
+            let looks: [Look] = list(Key.looks)
+            if looks.isEmpty { TTLog("長相資料讀不出來，改用「平常」範本") }
+            lookLibrary = pruned(LookLibrary(looks: looks, currentID: id(Key.currentLookID)))
+        }
+        isLoaded = true
+        saveLooks()
+        saveContents()
+    }
+
     /// 最近使用记一笔（去重、置顶、截断）
     func noteRecent(_ bundleID: String) {
         guard !bundleID.isEmpty, recentApps.first != bundleID else { return }
@@ -609,10 +623,8 @@ final class Preferences: ObservableObject {
         let legacyPreview = d.object(forKey: Key.previewEnabled) != nil ? d.bool(forKey: Key.previewEnabled) : nil
         previewMode = PreviewPolicy.resolvedMode(stored: d.string(forKey: Key.previewMode), legacyEnabled: legacyPreview)
         if d.object(forKey: Key.hideMinimized) != nil { hideMinimizedWindows = d.bool(forKey: Key.hideMinimized) }
-        if let raw = d.string(forKey: Key.glassStyle), let s = GlassStyle(rawValue: raw) { glassStyle = s }
         // 经典主题（连同它的圆角 / 分隔线设置）已移除，清掉旧版留下的值
         for key in ["barTheme", "barCornerRadius", "tabDividers"] { d.removeObject(forKey: key) }
-        if d.object(forKey: Key.idleOpacity) != nil { idleOpacity = d.double(forKey: Key.idleOpacity) }
         if d.object(forKey: Key.showStatusItem) != nil { showStatusItem = d.bool(forKey: Key.showStatusItem) }
         if d.object(forKey: Key.barEnabled) != nil { barEnabled = d.bool(forKey: Key.barEnabled) }
         if d.object(forKey: Key.animations) != nil { animationsEnabled = d.bool(forKey: Key.animations) }
@@ -624,19 +636,12 @@ final class Preferences: ObservableObject {
             windowSwitcherEnabled = d.bool(forKey: Key.windowSwitcherEnabled)
         }
         if let map = d.dictionary(forKey: Key.hiddenApps) as? [String: String] { hiddenApps = map }
-        if d.object(forKey: Key.uiScale) != nil { uiScale = min(max(d.double(forKey: Key.uiScale), 0.8), 1.3) }
         if d.object(forKey: Key.autoCheckUpdates) != nil { autoCheckUpdates = d.bool(forKey: Key.autoCheckUpdates) }
         ignoredVersion = d.string(forKey: Key.ignoredVersion) ?? ""
-        if let raw = d.string(forKey: Key.dockEdge), let e = DockEdge(rawValue: raw) { dockEdge = e }
         if let pins = Self.load(Key.dockPins, from: d) { dockPins = pins }
         if let pins = Self.load(Key.startPins, from: d) { startPins = pins }
         if let data = d.data(forKey: Key.startFolders),
            let folders = try? JSONDecoder().decode([StartFolder].self, from: data) { startFolders = folders }
-        if let data = d.data(forKey: Key.taskbarWidgets),
-           let widgets = try? JSONDecoder().decode([TaskbarWidget].self, from: data) {
-            // 资料夹可能在别处被删了：指向不存在资料夹的小工具顺手清掉
-            taskbarWidgets = TaskbarWidgetList.pruned(widgets, existingFolders: Set(startFolders.map(\.id)))
-        }
         if let data = d.data(forKey: Key.salaryConfig),
            let config = try? JSONDecoder().decode(SalaryConfig.self, from: data) { salary = config }
         if let raw = d.string(forKey: Key.nowPlayingSource),
@@ -657,14 +662,10 @@ final class Preferences: ObservableObject {
         }
         if let list = d.stringArray(forKey: Key.startOrder) { startOrder = list }
         if let list = d.stringArray(forKey: Key.runningOrder) { runningOrder = list }
-        if d.object(forKey: Key.iconOnly) != nil { iconOnly = d.bool(forKey: Key.iconOnly) }
-        if let raw = d.string(forKey: Key.taskbarGrouping), let v = TaskbarGrouping(rawValue: raw) { taskbarGrouping = v }
         if let map = d.dictionary(forKey: Key.groupingOverrides) as? [String: String] {
             groupingOverrides = map.compactMapValues { TaskbarGrouping(rawValue: $0) }.filter { $0.value != .whenFull }
         }
         if let map = d.dictionary(forKey: Key.windowTitleApps) as? [String: String] { windowTitleApps = map }
-        if d.object(forKey: Key.showStartButton) != nil { showStartButton = d.bool(forKey: Key.showStartButton) }
-        if d.object(forKey: Key.showWebSearchButton) != nil { showWebSearchButton = d.bool(forKey: Key.showWebSearchButton) }
         if d.object(forKey: Key.onlyWindowedApps) != nil { onlyWindowedApps = d.bool(forKey: Key.onlyWindowedApps) }
         if d.object(forKey: Key.hideSystemDock) != nil { hideSystemDock = d.bool(forKey: Key.hideSystemDock) }
         if d.object(forKey: Key.avoidWindows) != nil { avoidWindows = d.bool(forKey: Key.avoidWindows) }
@@ -675,6 +676,7 @@ final class Preferences: ObservableObject {
            let list = try? JSONDecoder().decode([AppSource].self, from: data) { appSources = list }
         if let map = d.dictionary(forKey: Key.searchHiddenApps) as? [String: String] { searchHiddenApps = map }
         if d.object(forKey: Key.showHiddenInSearch) != nil { showHiddenInSearch = d.bool(forKey: Key.showHiddenInSearch) }
+        loadLooksAndContents()
     }
 
     /// 自动隐藏延迟的可选档位（秒）；0 表示常驻
@@ -689,69 +691,17 @@ final class Preferences: ObservableObject {
     ]
 }
 
-/// 共享布局度量：设计基准值（1.0 档）× 界面缩放。
+/// 条以外的地方（预览、⌥Tab、右键菜单、搜索浮窗）共用的缩放，跟着现在这套长相的「整體縮放」走。
+/// 条本身的尺寸从 `LookMetrics` 读。
 ///
-/// 拖分隔线调大小期间的临时缩放。
-///
-/// 不直接改 `Preferences.uiScale`：Preferences 是一个大 ObservableObject，改它会让
-/// 所有观察它的视图（每条悬浮条、藏着的开始菜单、设定窗口）整个重算，外加每拍写一次
-/// UserDefaults —— 跟手的时候根本跟不上。拖动中只有悬浮条观察这个小对象，松手再写回偏好。
-@MainActor
-final class LiveScale: ObservableObject {
-    static let shared = LiveScale()
-    /// nil = 没在拖，用偏好里的缩放
-    @Published var value: Double?
-}
-
 /// 缩放乘在**布局常量本身**上，而不是给视图套 `scaleEffect` ——
 /// scaleEffect 只是渲染变换，GeometryReader 上报的命中区域仍是未缩放坐标，
 /// 窗口层拿它做点击判定会错位（预览卡片、标签都是窗口层命中）。
-///
-/// 视图侧无需显式传参：TabBarView / PreviewView 都 @ObservedObject prefs，
-/// uiScale 变化触发 body 重算，这里读到的就是新值。
 enum TTLayout {
-    /// 拖分隔线调大小时用临时缩放（`LiveScale`），松手才写回偏好
-    @MainActor static var scale: CGFloat { CGFloat(LiveScale.shared.value ?? Preferences.shared.uiScale) }
-
-    /// 缩放一个长度，对齐到半 pt（Retina 的一个像素）：非 100% 缩放时
-    /// 长度带零头会让图标和文字落在半像素上，整条发糊
+    @MainActor static var scale: CGFloat { Preferences.shared.look.scale }
+    /// 缩放一个长度，对齐到半 pt（见 `LookMetrics.s`）
     @MainActor static func s(_ v: CGFloat) -> CGFloat { (v * scale * 2).rounded() / 2 }
-
-    /// 悬浮条高度：Dock 风格（只显示图标）用大图标，标签风格保持原来的 42pt
-    @MainActor static var barHeight: CGFloat { s(barBaseHeight) }
-
-    /// 未缩放的条高（拖分隔线调大小时按它换算缩放比例）
-    @MainActor static var barBaseHeight: CGFloat { Preferences.shared.iconOnly ? 58 : 42 }
-
-    /// 悬浮条一律胶囊，和里面的玻璃药丸同心
-    @MainActor static var barCornerRadius: CGFloat { barHeight / 2 }
-
-    /// 开始按钮拆在条外，左边单独一颗圆形玻璃（同 iOS tab bar 旁边那颗搜索钮）
-    @MainActor static var detachedStart: Bool { Preferences.shared.showStartButton }
-
-    /// 拆出去的开始按钮和条之间的缝（未缩放的 pt）。缝本身就是调大小的把手
-    static let detachedStartBaseGap: CGFloat = 10
-
-    @MainActor static var detachedStartGap: CGFloat { s(detachedStartBaseGap) }
-
-    /// 搜索按钮也拆在条外，单独一颗圆形玻璃，排在开始按钮右边
-    @MainActor static var detachedSearch: Bool { Preferences.shared.showWebSearchButton }
-
-    /// 条左边拆出去的圆有几颗（开始 / 搜索）
-    @MainActor static var detachedCount: Int {
-        (detachedStart ? 1 : 0) + (detachedSearch ? 1 : 0)
-    }
-
-    /// 拆出去的圆连各自右边的缝一共占多宽：圆的直径 = 条高。没拆 = 0
-    @MainActor static var detachedStartWidth: CGFloat {
-        CGFloat(detachedCount) * (barHeight + detachedStartGap)
-    }
-
-    /// 同上，未缩放的 pt
-    @MainActor static var detachedStartBaseWidth: CGFloat {
-        CGFloat(detachedCount) * (barBaseHeight + detachedStartBaseGap)
-    }
-
-    /// 缩放一个字号（取半 pt 对齐，避免奇奇怪怪的亚像素位置）
-    @MainActor static func font(_ v: CGFloat) -> CGFloat { (v * scale * 2).rounded() / 2 }
+    /// 缩放一个字号
+    @MainActor static func font(_ v: CGFloat) -> CGFloat { s(v) }
+    @MainActor static var barHeight: CGFloat { LookMetrics.current.barHeight }
 }
