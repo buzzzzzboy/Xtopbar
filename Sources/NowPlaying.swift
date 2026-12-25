@@ -181,7 +181,17 @@ final class NowPlaying: ObservableObject {
         recompute()
     }
 
+    /// 排版基准用：固定当成 Spotify 正在放一首歌，不管这台 Mac 上有没有播放器
+    func loadDemo() {
+        isDemo = true
+        player = .spotify
+        playerRunning = true
+        track = NowPlayingTrack(title: "示範歌曲", artist: "示範歌手", playing: true)
+    }
+    private var isDemo = false
+
     private func recompute(terminated: MediaPlayer? = nil) {
+        guard !isDemo else { return }
         func running(_ p: MediaPlayer) -> Bool { p != terminated && p.isRunning }
         let next: MediaPlayer?
         if let pinned = Preferences.shared.nowPlayingSource.player {

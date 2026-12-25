@@ -136,6 +136,40 @@ final class AppCatalog: ObservableObject {
         onLayoutNeeded?()
     }
 
+    // MARK: - 示范内容（见 BarDemo）
+
+    /// 有值 = 这份 catalog 只画固定的示范内容：不采集执行中的 App，按钮照样按现在的设定展开
+    private var demo: (slots: [[TaskbarLayout.Slot]], activePID: pid_t, attention: Set<pid_t>)?
+
+    func showDemo(slots: [[TaskbarLayout.Slot]], activePID: pid_t, attention: Set<pid_t>) {
+        demo = (slots, activePID, attention)
+        refresh()
+    }
+
+    /// 小工具的命中区域 id → 种类名（排版基准用）
+    var demoWidgetIDs: [String: String] {
+        Dictionary(uniqueKeysWithValues: Preferences.shared.taskbarWidgets.map { widget in
+            switch widget.kind {
+            case .nowPlaying: return (widget.hitID, "nowPlaying")
+            case .systemStats: return (widget.hitID, "systemStats")
+            case .salary: return (widget.hitID, "salary")
+            case .folder: return (widget.hitID, "folder")
+            }
+        })
+    }
+
+    private func refreshDemo() {
+        guard let demo else { return }
+        let expanded = TaskbarLayout.expand(demo.slots, grouping: Preferences.shared.taskbarGrouping,
+                                            maxWidth: maxBarWidth / max(TTLayout.scale, 0.1), metrics: layoutMetrics())
+        groups = expanded.enumerated().map { i, entries in
+            let category: AppCategory = i == 0 ? .pinned : .other
+            return AppGroup(id: category.rawValue, category: category, entries: entries)
+        }
+        activePID = demo.activePID
+        attentionTabIDs = Self.attentionTabs(in: groups, for: demo.attention)
+    }
+
     /// 指针是否停在悬浮条上。
     ///
     /// 蓝色药丸高亮表达的是「这个 App 此刻可以被你点中」，不是「它是前台」。
@@ -513,7 +547,7 @@ final class AppCatalog: ObservableObject {
     /// 按钮宽度估算（未缩放的 pt），数字同 `AppTab` 的布局：
     /// 标签 = 左右 9 + 图标 18 + 间距 6 + 文字；没在运行的固定项只放图标（6 + 18 + 6）；
     /// 只显示图标 = 左右 6 + 图标 36。每个按钮外边距 1 + 1，同组相邻按钮之间留 4（见 `Preferences.tabGap`）
-    private func layoutMetrics() -> TaskbarLayout.Metrics {
+    func layoutMetrics() -> TaskbarLayout.Metrics {
         let prefs = Preferences.shared
         let iconOnly = prefs.iconOnly
         // 24 = 左右内边距；开始 / 搜索两颗圆和条外的小工具连缝一起算，条内两端的小工具也占宽
@@ -550,6 +584,7 @@ final class AppCatalog: ObservableObject {
     var menuTracking = false
 
     func refresh() {
+        guard demo == nil else { return refreshDemo() }
         // 拖动排序中也不重采：开拖时拍的快照要和条上的标签对得上，松手会补一次
         guard !menuTracking, drag == nil else { return }
         let frontmost = NSWorkspace.shared.frontmostApplication

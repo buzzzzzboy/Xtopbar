@@ -68,10 +68,10 @@
 - Produces:
   - 啟動參數 `--defaults-suite <名稱>`：`Preferences` 改用 `UserDefaults(suiteName:)`；沒帶就是 `.standard`
   - 啟動參數 `--dump-bar-frames <檔案>`：不建立工作列、不註冊快捷鍵，寫出 JSON 後結束
-  - `AppCatalog.demo() -> AppCatalog`：不呼叫 `start()`，填好示範 App
+  - `BarDemo.catalog() -> AppCatalog`：不呼叫 `start()`，填好示範 App
   - `NowPlaying.loadDemo()`：播放器在跑、曲名「示範歌曲」
 
-- [ ] **Step 1:** 實作兩個啟動參數與 `AppCatalog.demo()`。示範 App 依序：Finder（固定、前景）、行事曆（固定、沒執行）、Safari（`windowCount` 3、合併例外 `.always`，所以一定畫圓圈）、備忘錄（兩扇視窗，一扇最小化）、郵件（需要注意）。按鈕要經過 `TaskbarLayout.expand` 和 `layoutMetrics()`，不要手填寬度
+- [ ] **Step 1:** 實作兩個啟動參數與 `BarDemo.catalog()`。示範 App 依序：Finder（固定、前景）、行事曆（固定、沒執行）、Safari（`windowCount` 3、合併例外 `.always`，所以一定畫圓圈）、備忘錄（兩扇視窗，一扇最小化）、郵件（需要注意）。按鈕要經過 `TaskbarLayout.expand` 和 `layoutMetrics()`，不要手填寬度
 - [ ] **Step 2:** `--dump-bar-frames` 把 `TabBarView` 放進不顯示的無邊框視窗排版，等 `tabFrames` 連續兩輪沒變再寫檔。JSON 欄位：`barWidth`、`barHeight`、`fixed`（`layoutMetrics().fixed`）、`buttons`（每個示範按鈕的估寬）、`frames`（id → `[x, y, w, h]`，取到 0.01；小工具的 id 換成 `nowPlaying`／`systemStats`／`salary`／`folder` 加位置序號，讓之後改 id 格式不影響比對）。視窗不顯示時若沒有上報，改放在螢幕外 `orderFrontRegardless()`
 - [ ] **Step 3:** 五份 plist：`label`（全預設）、`icons`（`iconOnly`）、`label-widgets`（六個槽位都有東西、一個資料夾、月薪 42000、`uiScale` 1.15）、`icons-widgets`（同上加 `iconOnly`、`uiScale` 1）、`bare`（開始鈕、搜尋鈕都關）
 - [ ] **Step 4:** `scripts/test-bar-frames.sh`：每個案例先 `defaults delete xtopbar.frames`、`defaults import`，再執行 `Xtopbar.app/Contents/MacOS/Xtopbar`，輸出到 `build/bar-frames/` 並和 repo 裡的 JSON `diff`；`--record` 才覆寫基準；結束時刪掉 suite
@@ -580,7 +580,7 @@ extension Preferences {   // 實際寫在類別本體
 
 **Interfaces — Produces:** `EnvironmentValues.isLookPreview: Bool`；`LookPreview(prefs:selection: Binding<LookItem.Kind>)`；`enum HiddenReason: String { case noPlayer = "播放器沒開，現在不會顯示", noFolder = "目前的內容沒有這個資料夾", noRoom = "這塊螢幕放不下" }`
 
-- [ ] **Step 1:** 用 `AppCatalog.demo()` 加上 `TabBarView`，不另寫一套畫面；底下墊 SwiftUI `MeshGradient`，不讀使用者的桌布檔（桌布放在「桌面」或「文件」時會跳權限詢問）。太寬就整條等比縮小
+- [ ] **Step 1:** 用 `BarDemo.catalog()` 加上 `TabBarView`，不另寫一套畫面；底下墊 SwiftUI `MeshGradient`，不讀使用者的桌布檔（桌布放在「桌面」或「文件」時會跳權限詢問）。太寬就整條等比縮小
 - [ ] **Step 2:** `isLookPreview` 為真時：所有元件都畫，此刻看不見的變淡，並在選項區上方寫出 `HiddenReason`；正在播放用示範曲目；毛玻璃改 `.withinWindow`；不畫右鍵選單、不上報懸停。放不放得下用設定視窗所在螢幕的可用寬度計算。先確認液態玻璃在視窗裡會透出漸層，不會的話預覽改用 SwiftUI `.glassEffect`
 - [ ] **Step 3:** 預覽上蓋一層透明的手勢層，用示範 catalog 的 `tabFrames` 判斷點到哪個元件（App 按鈕區 = 所有按鈕的聯集），選取的加外框。拖曳用 `LookEditing.dropIndex`／`move`，其他元件讓開；拖出預覽外超過 40 pt 放開就是移除，App 按鈕區拖出去則彈回。整次拖曳只寫一次長相
 - [ ] **Step 4:** 預覽只在長相頁存在，離開就拆掉

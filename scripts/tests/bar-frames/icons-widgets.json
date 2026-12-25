@@ -1,0 +1,117 @@
+{
+  "barHeight" : 58,
+  "barWidth" : 912,
+  "buttons" : {
+    "com.apple.finder" : 48,
+    "com.apple.iCal" : 48,
+    "com.apple.mail" : 48,
+    "com.apple.Notes#1" : 48,
+    "com.apple.Notes#2" : 48,
+    "com.apple.Safari" : 48
+  },
+  "fixed" : 608,
+  "frames" : {
+    "__resize__" : [
+      390,
+      0,
+      10,
+      58
+    ],
+    "__start__" : [
+      140,
+      0,
+      58,
+      58
+    ],
+    "__web_search__" : [
+      276,
+      0,
+      58,
+      58
+    ],
+    "com.apple.finder" : [
+      471,
+      4,
+      48,
+      50
+    ],
+    "com.apple.iCal" : [
+      521,
+      4,
+      48,
+      50
+    ],
+    "com.apple.mail" : [
+      725,
+      4,
+      48,
+      50
+    ],
+    "com.apple.Notes#1" : [
+      625,
+      4,
+      48,
+      50
+    ],
+    "com.apple.Notes#2" : [
+      675,
+      4,
+      48,
+      50
+    ],
+    "com.apple.Safari" : [
+      575,
+      4,
+      48,
+      50
+    ],
+    "folder1" : [
+      400,
+      0,
+      58,
+      58
+    ],
+    "folder2" : [
+      786,
+      0,
+      58,
+      58
+    ],
+    "folder3" : [
+      854,
+      0,
+      58,
+      58
+    ],
+    "nowPlaying1" : [
+      0,
+      0,
+      130,
+      58
+    ],
+    "nowPlaying1__next" : [
+      101,
+      0,
+      29,
+      58
+    ],
+    "nowPlaying1__prev" : [
+      0,
+      0,
+      29,
+      58
+    ],
+    "salary1" : [
+      208,
+      0,
+      58,
+      58
+    ],
+    "systemStats1" : [
+      344,
+      0,
+      46,
+      58
+    ]
+  }
+}

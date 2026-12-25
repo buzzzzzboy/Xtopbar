@@ -16,6 +16,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         // 不占 Dock、不进 Cmd+Tab，纯悬浮条 + 菜单栏图标
         NSApp.setActivationPolicy(.accessory)
+        // 排版基准：只排一次就结束，后面的采集、快捷键、工作列全部不启动
+        if let path = BarDemo.dumpPath { return BarDemo.dump(to: path) }
         BackgroundCursor.enable()
 
         // 开始菜单的「所有应用」索引：启动就在后台扫一遍，第一次打开菜单时已经就绪

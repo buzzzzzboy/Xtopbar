@@ -236,7 +236,12 @@ final class Preferences: ObservableObject {
         static let savedDockDelay    = "savedSystemDockDelay"
     }
 
-    private let d = UserDefaults.standard
+    /// `--defaults-suite <名称>`：开发 / 测试时整份设定换到另一个域，不碰使用者真正的设定
+    private let d: UserDefaults = {
+        let args = CommandLine.arguments
+        guard let i = args.firstIndex(of: "--defaults-suite"), args.indices.contains(i + 1) else { return .standard }
+        return UserDefaults(suiteName: args[i + 1]) ?? .standard
+    }()
 
     /// 鼠标离开后多久隐藏。0 = 常驻不隐藏。
     @Published var hideDelay: Double = 0.2 {
