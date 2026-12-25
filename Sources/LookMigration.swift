@@ -4,21 +4,8 @@ import Foundation
 
 /// 槽位是固定的六个（见设计文档）：
 /// `[1] (开始) [2] (搜索) [3] ┃把手┃ [ [4] 标签… [5] ] [6]`
-enum TaskbarWidgetSlot: String, Codable, CaseIterable, Identifiable {
+enum TaskbarWidgetSlot: String, Codable {
     case beforeStart, afterStart, beforeBar, barLeading, barTrailing, afterBar
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .beforeStart: return "開始按鈕左邊"
-        case .afterStart:  return "開始與搜尋之間"
-        case .beforeBar:   return "搜尋右邊"
-        case .barLeading:  return "工作列開頭"
-        case .barTrailing: return "工作列結尾"
-        case .afterBar:    return "工作列右邊"
-        }
-    }
 }
 
 struct TaskbarWidget: Codable, Identifiable, Equatable {
