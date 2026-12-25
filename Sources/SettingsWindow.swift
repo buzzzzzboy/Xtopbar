@@ -18,6 +18,8 @@ final class SettingsWindowController: ObservableObject {
     @Published private(set) var isOpen = false
     private var closeObserver: NSObjectProtocol?
 
+    var screen: NSScreen? { window?.screen }
+
     func owns(_ window: NSWindow) -> Bool { window === self.window }
 
     func show() {

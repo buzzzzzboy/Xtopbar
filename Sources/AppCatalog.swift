@@ -148,15 +148,97 @@ final class AppCatalog: ObservableObject {
 
     private func refreshDemo() {
         guard let demo else { return }
-        let m = LookMetrics.current
+        let m = metrics
         let expanded = TaskbarLayout.expand(demo.slots, grouping: m.look.apps.grouping,
-                                            maxWidth: maxBarWidth / m.scale, metrics: layoutMetrics(m))
-        groups = expanded.enumerated().map { i, entries in
+                                            maxWidth: maxWidth(m), metrics: layoutMetrics(m))
+        let newGroups = expanded.enumerated().map { i, entries in
             let category: AppCategory = i == 0 ? .pinned : .other
             return AppGroup(id: category.rawValue, category: category, entries: entries)
         }
-        activePID = demo.activePID
-        attentionTabIDs = Self.attentionTabs(in: groups, for: demo.attention)
+        if newGroups != groups { groups = newGroups }
+        if activePID != demo.activePID { activePID = demo.activePID }
+        let attention = Self.attentionTabs(in: groups, for: demo.attention)
+        if attention != attentionTabIDs { attentionTabIDs = attention }
+        let hidden = hiddenReasons(m)
+        if preview != nil, preview?.hidden != hidden { preview?.hidden = hidden }
+    }
+
+    // MARK: - 设定页的预览（见 LookPreview）
+
+    struct Preview: Equatable {
+        /// 太宽时整条等比缩小
+        var scale: CGFloat = 1
+        /// 拖动中的暂时排列；nil = 照长相
+        var items: [LookItem]?
+        var lifted: LookItem.Kind?
+        /// 此刻工作列上看不见的元件和原因
+        var hidden: [LookItem.Kind: HiddenReason] = [:]
+    }
+
+    /// 有值 = 这份 catalog 画的是预览：长相里的元件全部画出来，看不见的变淡
+    @Published var preview: Preview?
+
+    /// 这条该用的尺寸。预览 = 现在的长相 + 暂时排列，再整条缩小
+    var metrics: LookMetrics {
+        guard let preview else { return .current }
+        var look = previewLook
+        look.scale *= preview.scale
+        return LookMetrics(look)
+    }
+
+    private var previewLook: Look {
+        var look = Preferences.shared.look
+        if let items = preview?.items { look.items = items }
+        return look
+    }
+
+    /// 预览的正在播放用示范曲目，不跟真的播放器走
+    var nowPlaying: NowPlaying { preview == nil ? .shared : .demo }
+
+    /// 算出缩小多少才放得进去。用估的宽不用量的：量的会跟着缩放变，两边会互相追
+    func fitPreview(into available: CGFloat) {
+        let natural = LookMetrics(previewLook)
+        let width = estimatedContentWidth(natural) + fixedWidth(pieces(), natural)
+        // 尺寸取半 pt，缩小后会比等比例略宽，留 3% 余量
+        let scale = width <= available ? 1 : available / width * 0.97
+        if preview?.scale != scale { preview?.scale = scale }
+    }
+
+    private func hiddenReasons(_ m: LookMetrics) -> [LookItem.Kind: HiddenReason] {
+        let dropped = droppedKinds(m, hasTabs: !groups.isEmpty)
+        var reasons: [LookItem.Kind: HiddenReason] = [:]
+        for kind in m.look.items.map(\.kind) {
+            if !TaskbarWidgets.isVisible(kind) { reasons[kind] = kind == .nowPlaying ? .noPlayer : .noFolder }
+            else if dropped.contains(kind) { reasons[kind] = .noRoom }
+        }
+        return reasons
+    }
+
+    /// 条上限换成未缩放的 pt。预览缩小只是画小一点，放不放得下照原尺寸算
+    private func maxWidth(_ m: LookMetrics) -> CGFloat { maxBarWidth / m.scale * (preview?.scale ?? 1) }
+
+    // MARK: - 元件的宽度（已缩放）
+
+    func widgetWidth(_ kind: LookItem.Kind, _ m: LookMetrics) -> CGFloat {
+        m.s(TaskbarWidgets.width(kind, m, track: nowPlaying.track))
+    }
+
+    /// App 按钮以外的总宽：各元件 + 块与块之间的缝
+    func fixedWidth(_ pieces: [LookPiece], _ m: LookMetrics) -> CGFloat {
+        LookLayout.fixedWidth(pieces, gap: m.gap) { widgetWidth($0, m) }
+    }
+
+    /// App 按钮区左边的总宽
+    func leadingWidth(_ pieces: [LookPiece], _ m: LookMetrics) -> CGFloat {
+        var x: CGFloat = 0
+        for piece in pieces {
+            for kind in piece.kinds {
+                if kind == .apps { return x }
+                x += widgetWidth(kind, m)
+            }
+            x += m.gap
+        }
+        return x
     }
 
     /// 指针是否停在悬浮条上。
@@ -514,7 +596,7 @@ final class AppCatalog: ObservableObject {
             }
         }
         let expanded = TaskbarLayout.expand(slots, grouping: grouping,
-                                            maxWidth: maxBarWidth / m.scale, metrics: layoutMetrics(m))
+                                            maxWidth: maxWidth(m), metrics: layoutMetrics(m))
         return zip(base, expanded).map { g, entries in
             AppGroup(id: g.id, category: g.category, entries: entries.map { e in
                 guard let w = e.window else { return e }
@@ -537,12 +619,21 @@ final class AppCatalog: ObservableObject {
     // MARK: - 元件
 
     /// 这条上此刻要画的一块块玻璃：看不见的、放不下的都滤掉了
-    func pieces() -> [LookPiece] { pieces(.current, hasTabs: !groups.isEmpty) }
+    func pieces() -> [LookPiece] {
+        let m = metrics
+        // 预览一律全部画出来：不然加了看不见，也点不到、移不掉
+        if preview != nil { return LookLayout.pieces(m.look.items, isVisible: { _ in true }, hasTabs: !groups.isEmpty) }
+        return pieces(m, hasTabs: !groups.isEmpty)
+    }
+
+    private func droppedKinds(_ m: LookMetrics, hasTabs: Bool) -> Set<LookItem.Kind> {
+        LookLayout.dropped(m.look.items, isVisible: TaskbarWidgets.isVisible, hasTabs: hasTabs,
+                           gap: m.look.gap, minTabs: m.minTabs, maxWidth: maxWidth(m),
+                           width: { TaskbarWidgets.width($0, m, track: nowPlaying.track) })
+    }
 
     private func pieces(_ m: LookMetrics, hasTabs: Bool) -> [LookPiece] {
-        let dropped = LookLayout.dropped(m.look.items, isVisible: TaskbarWidgets.isVisible, hasTabs: hasTabs,
-                                         gap: m.look.gap, minTabs: m.minTabs, maxWidth: maxBarWidth / m.scale,
-                                         width: { TaskbarWidgets.width($0, m) })
+        let dropped = droppedKinds(m, hasTabs: hasTabs)
         return LookLayout.pieces(m.look.items, isVisible: { TaskbarWidgets.isVisible($0) && !dropped.contains($0) },
                                  hasTabs: hasTabs)
     }
@@ -567,7 +658,9 @@ final class AppCatalog: ObservableObject {
                 m.windowButton(text: text(b), cap: cap, profileTag: Self.profileTagWidth(b.profile, fontSize: apps.fontSize))
             },
             buttonPadding: 2, separator: apps.spacing, groupDivider: apps.groupSpacing,
-            fixed: 24 + LookLayout.fixedWidth(pieces(m, hasTabs: true), gap: m.look.gap) { TaskbarWidgets.width($0, m) },
+            fixed: 24 + LookLayout.fixedWidth(pieces(m, hasTabs: true), gap: m.look.gap) {
+                TaskbarWidgets.width($0, m, track: nowPlaying.track)
+            },
             appButton: { m.appButton(text: text($0), idlePinned: !$0.isRunning && $0.isPinned) })
     }
 
@@ -1256,8 +1349,8 @@ final class AppCatalog: ObservableObject {
 
     /// 面板理想宽度：App 按钮以实测为准，其他元件和缝另外加（实测只量滚动内容）。上限交给控制器按屏幕裁
     var preferredWidth: CGFloat {
-        let m = LookMetrics.current
-        let outside = m.fixedWidth(pieces())
+        let m = metrics
+        let outside = fixedWidth(pieces(), m)
         guard !groups.isEmpty else { return outside }
         // 还没量到：先估一个
         guard contentWidth > 1, let measured = contentWidthMetrics else {

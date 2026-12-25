@@ -473,7 +473,7 @@ struct TabBarView: View {
     @State private var contentFrames: [String: CGRect] = [:]
     @State private var hoveredTabID: String?
 
-    private var m: LookMetrics { .current }
+    private var m: LookMetrics { catalog.metrics }
 
     var body: some View {
         let pieces = catalog.pieces()
@@ -508,19 +508,26 @@ struct TabBarView: View {
         }
     }
 
+    /// 只有设定页的预览会变淡：此刻工作列上看不见的，和正被拖着的
+    private func opacity(of kind: LookItem.Kind) -> Double {
+        guard let preview = catalog.preview else { return 1 }
+        return preview.lifted == kind || preview.hidden[kind] != nil ? 0.5 : 1
+    }
+
     /// 一块玻璃。单独一颗的元件自己垫玻璃，几个连在一起的（或有 App 按钮区的）共用一片
     @ViewBuilder
     private func pieceView(_ piece: LookPiece, in pieces: [LookPiece]) -> some View {
         if !piece.hasApps, piece.kinds.count == 1 {
-            item(piece.kinds[0], ownGlass: true)
+            item(piece.kinds[0], ownGlass: true).opacity(opacity(of: piece.kinds[0]))
         } else {
             HStack(spacing: 0) {
                 ForEach(piece.kinds, id: \.self) { kind in
                     if kind == .apps {
-                        scrollingBar(width: max(0, catalog.barWidth - m.fixedWidth(pieces)),
-                                     leadingInset: m.leadingWidth(pieces))
+                        scrollingBar(width: max(0, catalog.barWidth - catalog.fixedWidth(pieces, m)),
+                                     leadingInset: catalog.leadingWidth(pieces, m))
+                            .opacity(opacity(of: .apps))
                     } else {
-                        item(kind, ownGlass: false)
+                        item(kind, ownGlass: false).opacity(opacity(of: kind))
                     }
                 }
             }

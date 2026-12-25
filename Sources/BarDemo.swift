@@ -17,6 +17,14 @@ enum BarDemo {
         return catalog
     }
 
+    /// 设定页预览用的：内容同上，长相里的元件全部画出来
+    static func previewCatalog() -> AppCatalog {
+        let catalog = AppCatalog()
+        catalog.preview = .init()
+        catalog.showDemo(slots: slots, activePID: PID.finder, attention: [PID.mail])
+        return catalog
+    }
+
     private static var slots: [[TaskbarLayout.Slot]] {
         func entry(_ id: String, _ pid: pid_t, _ name: String, _ path: String, pinned: Bool = false) -> AppEntry {
             let icon = NSWorkspace.shared.icon(forFile: path)

@@ -18,6 +18,7 @@ struct GlassBackdrop: NSViewRepresentable {
     func makeNSView(context: Context) -> BackdropView {
         let view = BackdropView()
         view.frame = .zero
+        view.vibrancyBlending = context.environment.isLookPreview ? .withinWindow : .behindWindow
         view.apply(style: style, radius: cornerRadius, tint: tint)
         return view
     }
@@ -29,6 +30,9 @@ struct GlassBackdrop: NSViewRepresentable {
 
 /// 材质容器：切换样式时只换子视图，不重建自己，避免闪一下。
 final class BackdropView: NSView {
+
+    /// 毛玻璃透出窗口后面，还是窗口里（设定页的预览）
+    var vibrancyBlending: NSVisualEffectView.BlendingMode = .behindWindow
 
     private var installed: GlassStyle?
     private var radius: CGFloat = 16
@@ -83,6 +87,12 @@ final class BackdropView: NSView {
         needsLayout = true
     }
 
+    /// 纯色层存的是算好的颜色，深浅色一换要重算；玻璃和毛玻璃系统自己会跟
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        solid?.backgroundColor = solidColor
+    }
+
     /// 三种材质各自的上色办法，浓淡都由颜色的透明度决定
     private func applyTint() {
         glass?.tintColor = tint
@@ -99,9 +109,13 @@ final class BackdropView: NSView {
     }
 
     private var solidColor: CGColor {
-        let base = NSColor.windowBackgroundColor
-        let mixed = tint.flatMap { base.blended(withFraction: $0.alphaComponent, of: $0.withAlphaComponent(1)) }
-        return (mixed ?? base).withAlphaComponent(0.94).cgColor
+        var color = NSColor.windowBackgroundColor.cgColor
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let base = NSColor.windowBackgroundColor
+            let mixed = tint.flatMap { base.blended(withFraction: $0.alphaComponent, of: $0.withAlphaComponent(1)) }
+            color = (mixed ?? base).withAlphaComponent(0.94).cgColor
+        }
+        return color
     }
 
     // MARK: - 三种材质
@@ -119,7 +133,7 @@ final class BackdropView: NSView {
     private func installVibrancy() {
         let view = NSVisualEffectView()
         view.material = .hudWindow
-        view.blendingMode = .behindWindow
+        view.blendingMode = vibrancyBlending
         view.state = .followsWindowActiveState
         view.wantsLayer = true
         view.layer?.cornerRadius = radius

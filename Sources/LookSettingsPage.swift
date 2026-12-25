@@ -13,10 +13,7 @@ extension LookItem.Kind {
         case .salary:      return "薪水累積器"
         case .clock:       return "時鐘"
         case .folder(let id):
-            // 不在目前的内容里时，从别套内容找名字
-            let prefs = Preferences.shared
-            let folder = (prefs.startFolders + prefs.contentLibrary.sets.flatMap(\.startFolders)).first { $0.id == id }
-            return "資料夾：" + (folder.map { $0.name.isEmpty ? "未命名" : $0.name } ?? "未命名")
+            return "資料夾：" + (Preferences.shared.folder(id).map { $0.name.isEmpty ? "未命名" : $0.name } ?? "未命名")
         }
     }
 
@@ -40,6 +37,8 @@ struct LookSettingsPage: View {
     /// 下面显示哪个元件的选项
     @Binding var selection: LookItem.Kind
 
+    /// 窗口关掉后这一页还留着（下次打开停在同一页），预览要跟着窗口拆掉
+    @ObservedObject private var settings = SettingsWindowController.shared
     @State private var renaming: UUID?
     @State private var keyMonitor: Any?
 
@@ -59,10 +58,16 @@ struct LookSettingsPage: View {
                         .disabled(!prefs.lookHistory.canRedo)
                         .help("重做（⇧⌘Z）")
                 }
+                if settings.isOpen {
+                    LookPreview(prefs: prefs, selection: Binding(get: { kind }, set: { selection = $0 }))
+                        // 拖出去的小标签要盖在下面的选项上
+                        .zIndex(1)
+                }
                 elementBox
             }
             .padding(.horizontal, 20)
             .padding(.top, 12)
+            .zIndex(1)
 
             HStack(alignment: .top, spacing: 0) {
                 Form { LookOptionForms(kind: kind, prefs: prefs) }

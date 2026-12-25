@@ -79,6 +79,48 @@ enum LookSelfTest {
         prefs.editLook { $0.gap = 8 }
         check(!prefs.lookHistory.canUndo && !prefs.lookHistory.canRedo && prefs.look.gap == 8, "historyOnlyWhileTracking")
 
+        // 预览：长相里的元件全部画出来，此刻工作列上看不见的附上原因；真工作列照旧不画
+        let elsewhere = StartFolder(id: UUID(), name: "別套的", apps: [])
+        prefs.startFolders = [elsewhere]
+        prefs.editContents { $0.duplicate($0.currentID) }
+        prefs.startFolders = []
+        let kinds: [LookItem.Kind] = [.start, .apps, .nowPlaying, .folder(elsewhere.id), .clock]
+        prefs.editLook { $0.items = kinds.map { LookItem(kind: $0) } }
+        let preview = BarDemo.previewCatalog(), bar = BarDemo.catalog()
+        (preview.maxBarWidth, bar.maxBarWidth) = (1800, 1800)
+        preview.refresh()
+        let playing = NowPlaying.shared.playerRunning
+        check(preview.pieces().flatMap(\.kinds) == kinds, "previewDrawsEverything")
+        check(bar.pieces().flatMap(\.kinds) == (playing ? [.start, .apps, .nowPlaying, .clock] : [.start, .apps, .clock]), "barDrawsOnlyVisible")
+        check(preview.preview?.hidden == (playing ? [.folder(elsewhere.id): .noFolder]
+                                                  : [.nowPlaying: .noPlayer, .folder(elsewhere.id): .noFolder]), "previewExplainsHidden")
+        preview.maxBarWidth = 120
+        preview.refresh()
+        check(preview.preview?.hidden[.clock] == .noRoom && preview.preview?.hidden[.start] == nil, "previewExplainsNoRoom")
+
+        // 太宽就整条等比缩小，长相本身不变；放得下就照原样
+        preview.maxBarWidth = 1800
+        preview.refresh()
+        let scale = prefs.look.scale
+        preview.fitPreview(into: 500)
+        check(preview.preferredWidth <= 500 && preview.preferredWidth > 440 && prefs.look.scale == scale, "previewShrinksToFit")
+        preview.fitPreview(into: 5000)
+        check(preview.preview?.scale == 1 && preview.metrics == .current, "previewKeepsNaturalSize")
+
+        // 拖动中的排列只在预览里，放开才写回
+        preview.preview?.items = LookEditing.move(.clock, to: 0, in: prefs.look.items)
+        check(preview.pieces().first?.kinds == [.clock] && bar.pieces().first?.kinds == [.start], "previewDragStaysLocal")
+
+        // 纯色材质：执行中换深浅色，底色跟着换，不然会变成黑字配黑底
+        let backdrop = BackdropView()
+        backdrop.apply(style: .solid, radius: 8)
+        func brightness(_ name: NSAppearance.Name) -> CGFloat {
+            backdrop.appearance = NSAppearance(named: name)
+            let color = backdrop.layer?.sublayers?.first?.backgroundColor.flatMap(NSColor.init(cgColor:))
+            return color?.usingColorSpace(.sRGB)?.brightnessComponent ?? -1
+        }
+        check(brightness(.darkAqua) < 0.4 && brightness(.aqua) > 0.8 && brightness(.darkAqua) < 0.4, "solidFollowsAppearance")
+
         print(failures == 0 ? "ALL PASS" : "\(failures) FAILED")
         exit(failures == 0 ? 0 : 1)
     }

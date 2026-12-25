@@ -15,16 +15,15 @@ enum TaskbarWidgets {
     }
 
     /// 估宽（未缩放的 pt），视图按 `m.s(width)` 定宽，和估算一致
-    static func width(_ kind: LookItem.Kind, _ m: LookMetrics) -> CGFloat {
+    static func width(_ kind: LookItem.Kind, _ m: LookMetrics, track: NowPlayingTrack?) -> CGFloat {
         let prefs = Preferences.shared
         let size = m.look.options(for: kind).fontSize
-        let track = NowPlaying.shared.track
         var text: CGFloat?
         switch kind {
         case .nowPlaying:
             text = track.map { labelWidth($0.title.isEmpty ? "未在播放" : $0.title, size: size) }
         case .folder(let id):
-            text = prefs.startFolders.first { $0.id == id }.map { labelWidth($0.name.isEmpty ? "未命名" : $0.name, size: size) }
+            text = prefs.folder(id).map { labelWidth($0.name.isEmpty ? "未命名" : $0.name, size: size) }
         case .salary:
             text = salaryTextWidth(prefs.salary, size: size)
         case .clock:
@@ -70,26 +69,6 @@ enum TaskbarWidgets {
     static func localeChanged() { clockWidths = [:] }
 }
 
-extension LookMetrics {
-    /// App 按钮以外的总宽（已缩放）：各元件 + 块与块之间的缝
-    @MainActor func fixedWidth(_ pieces: [LookPiece]) -> CGFloat {
-        LookLayout.fixedWidth(pieces, gap: gap) { s(TaskbarWidgets.width($0, self)) }
-    }
-
-    /// App 按钮区左边的总宽（已缩放）
-    @MainActor func leadingWidth(_ pieces: [LookPiece]) -> CGFloat {
-        var x: CGFloat = 0
-        for piece in pieces {
-            for kind in piece.kinds {
-                if kind == .apps { return x }
-                x += s(TaskbarWidgets.width(kind, self))
-            }
-            x += gap
-        }
-        return x
-    }
-}
-
 extension LookItem.Kind {
     /// 上报命中区域用的 id
     @MainActor var hitID: String {
@@ -119,7 +98,7 @@ struct TaskbarWidgetItem: View {
 
     var body: some View {
         TaskbarWidgetContent(kind: kind, catalog: catalog, prefs: prefs)
-            .frame(width: m.s(TaskbarWidgets.width(kind, m)), height: m.barHeight)
+            .frame(width: catalog.widgetWidth(kind, m), height: m.barHeight)
             .background {
                 if ownGlass { m.backdrop }
             }
@@ -165,7 +144,7 @@ struct TaskbarWidgetContent: View {
         case .clock:
             ClockWidgetView(catalog: catalog)
         case .nowPlaying:
-            NowPlayingWidgetView(catalog: catalog, prefs: prefs)
+            NowPlayingWidgetView(catalog: catalog, prefs: prefs, nowPlaying: catalog.nowPlaying)
         case .systemStats:
             SystemStatsWidgetView(catalog: catalog, prefs: prefs)
         case .salary:
@@ -185,7 +164,7 @@ struct FolderWidgetView: View {
     @Environment(\.lookMetrics) private var m
     private var kind: LookItem.Kind { .folder(folderID) }
 
-    private var folder: StartFolder? { prefs.startFolders.first { $0.id == folderID } }
+    private var folder: StartFolder? { prefs.folder(folderID) }
     private var name: String { folder.map { $0.name.isEmpty ? "未命名" : $0.name } ?? "資料夾" }
 
     var body: some View {
@@ -215,7 +194,7 @@ struct FolderWidgetView: View {
 struct NowPlayingWidgetView: View {
     @ObservedObject var catalog: AppCatalog
     @ObservedObject var prefs: Preferences
-    @ObservedObject var nowPlaying = NowPlaying.shared
+    @ObservedObject var nowPlaying: NowPlaying
 
     @Environment(\.lookMetrics) private var m
     private let kind = LookItem.Kind.nowPlaying
@@ -348,6 +327,8 @@ struct SystemStatsWidgetView: View {
                 Text(percent(value))
                     .font(.system(size: m.font(10.5, for: kind), weight: .semibold).monospacedDigit())
                     .foregroundStyle(tint(value))
+                    // 缩小时字号取半 pt，「100%」可能比定宽多出一点点：宁可往左凸出，不要折成两行
+                    .fixedSize()
                     // 定宽：数字位数变了整组也不跳
                     .frame(width: m.font(28, for: kind), alignment: .trailing)
             }

@@ -478,6 +478,11 @@ final class Preferences: ObservableObject {
         return library
     }
 
+    /// 先找现在这套内容，没有再从别套找（预览和设定页要写得出名字）
+    func folder(_ id: UUID) -> StartFolder? {
+        startFolders.first { $0.id == id } ?? contentLibrary.sets.lazy.flatMap(\.startFolders).first { $0.id == id }
+    }
+
     func selectContent(_ id: UUID) { editContents { $0.select(id) } }
 
     /// 换套、增删、改名。现在这套换了的话五个栏位整组换掉，换的期间不回写，免得把一半新一半旧存进去

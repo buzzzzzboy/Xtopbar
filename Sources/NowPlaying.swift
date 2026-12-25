@@ -92,7 +92,15 @@ final class NowPlaying: ObservableObject {
     private var artworkKey: String?
     private var artworkCache: [String: NSImage] = [:]
 
-    private init() {
+    /// 固定的示范曲目，给设定页的预览用
+    static let demo: NowPlaying = {
+        let np = NowPlaying(listening: false)
+        np.loadDemo()
+        return np
+    }()
+
+    private init(listening: Bool = true) {
+        guard listening else { return }
         for p in MediaPlayer.allCases {
             DistributedNotificationCenter.default().addObserver(
                 forName: p.notification, object: nil, queue: .main
@@ -181,7 +189,7 @@ final class NowPlaying: ObservableObject {
         recompute()
     }
 
-    /// 排版基准用：固定当成 Spotify 正在放一首歌，不管这台 Mac 上有没有播放器
+    /// 排版基准和预览用：固定当成 Spotify 正在放一首歌，不管这台 Mac 上有没有播放器
     func loadDemo() {
         isDemo = true
         player = .spotify
