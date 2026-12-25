@@ -113,6 +113,12 @@ enum BarDemo {
         let json: [String: Any] = ["barWidth": round2(catalog.barWidth), "barHeight": round2(TTLayout.barHeight),
                                    "fixed": round2(metrics.fixed), "buttons": buttons, "frames": frames]
         let data = try! JSONSerialization.data(withJSONObject: json, options: [.prettyPrinted, .sortedKeys])
-        try! data.write(to: URL(fileURLWithPath: path))
+        let file = URL(fileURLWithPath: path)
+        try! data.write(to: file)
+        // 搬迁出来的长相和内容，给人看的（不比对）
+        let prefs = Preferences.shared
+        let items = prefs.look.items.map { ($0.joinsPrevious ? "+" : "") + $0.kind.rawValue }.joined(separator: " ")
+        try! "\(prefs.look.name): \(items)\n內容: \(prefs.contentLibrary.current.name)\n"
+            .write(to: file.deletingPathExtension().appendingPathExtension("look.txt"), atomically: true, encoding: .utf8)
     }
 }

@@ -18,6 +18,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.accessory)
         // 排版基准：只排一次就结束，后面的采集、快捷键、工作列全部不启动
         if let path = BarDemo.dumpPath { return BarDemo.dump(to: path) }
+        // 会改设定，所以没指定独立的设定域就不跑
+        if CommandLine.arguments.contains("--test-look-storage"), let suite = Preferences.suiteName { LookSelfTest.run(suite: suite) }
         BackgroundCursor.enable()
 
         // 开始菜单的「所有应用」索引：启动就在后台扫一遍，第一次打开菜单时已经就绪

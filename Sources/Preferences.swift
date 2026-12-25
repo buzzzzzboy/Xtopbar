@@ -97,6 +97,10 @@ final class Preferences: ObservableObject {
         static let taskbarWidgets = "taskbarWidgets"
         static let salaryConfig = "salaryConfig"
         static let startOrder    = "startOrder"
+        static let looks         = "looks"
+        static let currentLookID = "currentLookID"
+        static let contents      = "contents"
+        static let currentContentID = "currentContentID"
         static let runningOrder  = "runningTabOrder"
         static let nowPlayingSource = "nowPlayingSource"
         static let recentApps    = "recentApps"
@@ -128,11 +132,12 @@ final class Preferences: ObservableObject {
     }
 
     /// `--defaults-suite <名称>`：开发 / 测试时整份设定换到另一个域，不碰使用者真正的设定
-    private let d: UserDefaults = {
+    static let suiteName: String? = {
         let args = CommandLine.arguments
-        guard let i = args.firstIndex(of: "--defaults-suite"), args.indices.contains(i + 1) else { return .standard }
-        return UserDefaults(suiteName: args[i + 1]) ?? .standard
+        guard let i = args.firstIndex(of: "--defaults-suite"), args.indices.contains(i + 1) else { return nil }
+        return args[i + 1]
     }()
+    private let d = suiteName.flatMap { UserDefaults(suiteName: $0) } ?? .standard
 
     /// 鼠标离开后多久隐藏。0 = 常驻不隐藏。
     @Published var hideDelay: Double = 0.2 {
@@ -206,7 +211,7 @@ final class Preferences: ObservableObject {
     /// 不退出也不动它们的窗口；在设置的「已隐藏的 App」里可释放。
     /// 存字典而不是纯 id 集合：App 一旦退出，名字就只能靠这里留档了。
     @Published var hiddenApps: [String: String] = [:] {
-        didSet { d.set(hiddenApps, forKey: Key.hiddenApps) }
+        didSet { d.set(hiddenApps, forKey: Key.hiddenApps); noteContentChange() }
     }
 
     /// 界面整体缩放（悬浮条 + 预览面板）。0.8–1.3：
@@ -241,19 +246,19 @@ final class Preferences: ObservableObject {
 
     /// 固定到任务栏的 App（顺序即显示顺序）。没在运行也常驻在条上，点一下启动。
     @Published var dockPins: [PinnedApp] = [] {
-        didSet { Self.save(dockPins, key: Key.dockPins, to: d) }
+        didSet { Self.save(dockPins, key: Key.dockPins, to: d); noteContentChange() }
     }
 
     /// 固定到开始菜单的 App（顺序即网格顺序）。和任务栏各管各的，同 Windows。
     @Published var startPins: [PinnedApp] = [] {
-        didSet { Self.save(startPins, key: Key.startPins, to: d) }
+        didSet { Self.save(startPins, key: Key.startPins, to: d); noteContentChange() }
     }
 
     /// 开始菜单「已固定」网格里 App 与文件夹混排的顺序（App 用 bundle id，
     /// 文件夹用 `folder:<uuid>`）。只记「哪一格是文件夹」，App 格按 startPins 的顺序填，
     /// 见 `AppCatalog.startGridKeys`
     @Published var startOrder: [String] = [] {
-        didSet { d.set(startOrder, forKey: Key.startOrder) }
+        didSet { d.set(startOrder, forKey: Key.startOrder); noteContentChange() }
     }
 
     /// 条上「运行中」那组被用户拖动排过的顺序（bundle id）。
@@ -283,6 +288,7 @@ final class Preferences: ObservableObject {
     @Published var startFolders: [StartFolder] = [] {
         didSet {
             if let data = try? JSONEncoder().encode(startFolders) { d.set(data, forKey: Key.startFolders) }
+            noteContentChange()
         }
     }
 
@@ -450,6 +456,138 @@ final class Preferences: ObservableObject {
         set { d.set(newValue, forKey: "savedSystemDockValid") }
     }
 
+    // MARK: - 长相与内容
+
+    /// 还在 init 里：载入时的赋值也会走 didSet，这时候不能回写
+    private var isLoaded = false
+
+    /// 存起来的每一套长相。改它一律走 `editLooks` / `editLook`
+    @Published private(set) var lookLibrary = LookLibrary(looks: [], currentID: nil) {
+        didSet { if isLoaded, lookLibrary != oldValue { saveLooks() } }
+    }
+
+    /// 存起来的每一套内容。现在这套的五个栏位（`dockPins`、`startPins`、`startOrder`、`startFolders`、
+    /// `hiddenApps`）照旧直接改，这里会跟着更新；换套、增删走 `editContents`
+    @Published private(set) var contentLibrary = ContentLibrary(sets: [], currentID: nil, working: ContentSet(name: "平常")) {
+        didSet {
+            guard isLoaded, contentLibrary != oldValue else { return }
+            saveContents()
+            // 资料夹从所有内容里都消失了，才把工作列上对应的小工具清掉。不算使用者改长相，不记复原
+            guard !oldValue.folderIDs.isSubset(of: contentLibrary.folderIDs) else { return }
+            lookLibrary = pruned(lookLibrary)
+        }
+    }
+
+    /// 现在该画的长相：拖动中是临时的那份
+    var look: Look { LiveLook.shared.value ?? lookLibrary.current }
+
+    /// 复原记录。只在设定窗口开着时记，关掉就清空
+    @Published private(set) var lookHistory = LookHistory()
+    var tracksLookHistory = false {
+        didSet { if !tracksLookHistory { lookHistory.clear() } }
+    }
+
+    func editLooks(_ body: (inout LookLibrary) -> Void) {
+        // 拖到一半的先存回它自己那套，不然会跟着跑到新选的那套
+        LiveLook.shared.commit()
+        changeLooks(body)
+    }
+
+    func editLook(_ body: (inout Look) -> Void) { editLooks { $0.update(body) } }
+
+    /// 只给 `LiveLook.commit` 用
+    func saveLive(_ look: Look) { changeLooks { $0.replace(look) } }
+
+    private func changeLooks(_ body: (inout LookLibrary) -> Void) {
+        let before = lookLibrary
+        var next = before
+        body(&next)
+        next = pruned(next)
+        guard next != before else { return }
+        if tracksLookHistory { lookHistory.record(before) }
+        lookLibrary = next
+    }
+
+    func undoLooks() {
+        LiveLook.shared.commit()
+        if let previous = lookHistory.undo(from: lookLibrary) { lookLibrary = pruned(previous) }
+    }
+
+    func redoLooks() {
+        LiveLook.shared.commit()
+        if let next = lookHistory.redo(from: lookLibrary) { lookLibrary = pruned(next) }
+    }
+
+    private func pruned(_ library: LookLibrary) -> LookLibrary {
+        var library = library
+        library.pruneFolders(existing: contentLibrary.folderIDs)
+        return library
+    }
+
+    func selectContent(_ id: UUID) { editContents { $0.select(id) } }
+
+    /// 换套、增删、改名。现在这套换了的话五个栏位整组换掉，换的期间不回写，免得把一半新一半旧存进去
+    func editContents(_ body: (inout ContentLibrary) -> Void) {
+        var next = contentLibrary
+        body(&next)
+        guard next != contentLibrary else { return }
+        isSwitchingContent = true
+        let set = next.current
+        if dockPins != set.dockPins { dockPins = set.dockPins }
+        if startPins != set.startPins { startPins = set.startPins }
+        if startFolders != set.startFolders { startFolders = set.startFolders }
+        if startOrder != set.startOrder { startOrder = set.startOrder }
+        if hiddenApps != set.hiddenApps { hiddenApps = set.hiddenApps }
+        isSwitchingContent = false
+        contentLibrary = next
+    }
+
+    private var isSwitchingContent = false
+
+    /// 五个栏位现在的样子
+    private var workingContent: ContentSet {
+        ContentSet(name: "平常", dockPins: dockPins, startPins: startPins, startOrder: startOrder,
+                   startFolders: startFolders, hiddenApps: hiddenApps)
+    }
+
+    private func noteContentChange() {
+        guard isLoaded, !isSwitchingContent else { return }
+        contentLibrary.updateCurrent { $0 = $0.taking(workingContent) }
+    }
+
+    private func saveLooks() {
+        if let data = try? JSONEncoder().encode(lookLibrary.looks) { d.set(data, forKey: Key.looks) }
+        d.set(lookLibrary.currentID.uuidString, forKey: Key.currentLookID)
+    }
+
+    private func saveContents() {
+        if let data = try? JSONEncoder().encode(contentLibrary.sets) { d.set(data, forKey: Key.contents) }
+        d.set(contentLibrary.currentID.uuidString, forKey: Key.currentContentID)
+    }
+
+    /// 旧栏位都读完之后才呼叫：第一次启动新版要拿它们组成第一套
+    private func loadLooksAndContents() {
+        func list<T: Decodable>(_ key: String) -> [T] {
+            guard let data = d.data(forKey: key) else { return [] }
+            return ((try? JSONDecoder().decode([Lossy<T>].self, from: data)) ?? []).compactMap(\.value)
+        }
+        func id(_ key: String) -> UUID? { d.string(forKey: key).flatMap(UUID.init(uuidString:)) }
+
+        contentLibrary = ContentLibrary(sets: list(Key.contents), currentID: id(Key.currentContentID), working: workingContent)
+        if d.object(forKey: Key.looks) == nil {
+            lookLibrary = pruned(LookMigration.library(from: LegacyLook(
+                edge: dockEdge, scale: uiScale, glassStyle: glassStyle, idleOpacity: idleOpacity, grouping: taskbarGrouping,
+                iconOnly: iconOnly, showStart: showStartButton, showSearch: showWebSearchButton, widgets: taskbarWidgets)))
+        } else {
+            let looks: [Look] = list(Key.looks)
+            if looks.isEmpty { TTLog("長相資料讀不出來，改用「平常」範本") }
+            lookLibrary = pruned(LookLibrary(looks: looks, currentID: id(Key.currentLookID)))
+        }
+        isLoaded = true
+        saveLooks()
+        saveContents()
+    }
+
     /// 最近使用记一笔（去重、置顶、截断）
     func noteRecent(_ bundleID: String) {
         guard !bundleID.isEmpty, recentApps.first != bundleID else { return }
@@ -571,6 +709,7 @@ final class Preferences: ObservableObject {
            let list = try? JSONDecoder().decode([AppSource].self, from: data) { appSources = list }
         if let map = d.dictionary(forKey: Key.searchHiddenApps) as? [String: String] { searchHiddenApps = map }
         if d.object(forKey: Key.showHiddenInSearch) != nil { showHiddenInSearch = d.bool(forKey: Key.showHiddenInSearch) }
+        loadLooksAndContents()
     }
 
     /// 自动隐藏延迟的可选档位（秒）；0 表示常驻
