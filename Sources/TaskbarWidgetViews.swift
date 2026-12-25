@@ -567,7 +567,7 @@ enum TaskbarWidgetMenu {
                 prefs.salary.hideAmount.toggle()
             })
             items.append(TaskbarMenuItem(title: "薪資設定…", symbol: "dollarsign.circle") {
-                SettingsWindowController.shared.show(page: .dock)
+                SettingsWindowController.shared.show(page: .look, selecting: kind)
             })
             items.append(.separator)
         }
@@ -586,7 +586,7 @@ enum TaskbarWidgetMenu {
         items.append(move("往右移", symbol: "arrow.right", kind,
                           past: index.flatMap { $0 + 1 < shown.count ? shown[$0 + 1] : nil }))
         items.append(TaskbarMenuItem(title: "在設定中調整…", symbol: "gearshape") {
-            SettingsWindowController.shared.show(page: .dock)
+            SettingsWindowController.shared.show(page: .look, selecting: kind)
         })
         items.append(.separator)
         items.append(TaskbarMenuItem(title: "從工作列移除", symbol: "minus.circle") {

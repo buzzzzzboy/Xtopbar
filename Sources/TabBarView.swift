@@ -160,7 +160,7 @@ struct StartButton: View {
 
     /// Logo（和 App 图标同一张，Resources/Logo.png）。原图是白色，
     /// 这里当 template 只取形状，颜色跟系统外观走：浅色黑、深色白。
-    private static let logo: NSImage? = Bundle.main.image(forResource: "Logo")
+    static let logo: NSImage? = Bundle.main.image(forResource: "Logo")
 
     var body: some View {
         let size = m.s(min(m.look.startIconSize, m.roundIconLimit))

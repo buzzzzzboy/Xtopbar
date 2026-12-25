@@ -85,7 +85,7 @@ enum DockEdge: String, Codable, CaseIterable, Identifiable {
     var subtitle: String {
         switch self {
         case .bottom:
-            return "停在螢幕底部，可以當 Dock 用；視窗預覽和開始選單向上彈出。不會擋住系統 Dock：Dock 常駐時條停在它上方；建議開啟下面的「隱藏系統 Dock」，條就貼著螢幕底部，滑鼠頂到底邊喚出 Dock 時，Dock 會蓋在條上面，照常可以用。"
+            return "停在螢幕底部，可以當 Dock 用；視窗預覽和開始選單向上彈出。不會擋住系統 Dock：Dock 常駐時條停在它上方；建議到「Dock 與開始選單」頁開啟「隱藏系統 Dock」，條就貼著螢幕底部，滑鼠頂到底邊喚出 Dock 時，Dock 會蓋在條上面，照常可以用。"
         case .top:
             return "停在選單列下方，滑鼠頂到螢幕頂部中央喚出。視窗預覽和開始選單向下彈出。"
         }
