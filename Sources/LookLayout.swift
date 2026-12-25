@@ -106,6 +106,8 @@ enum LookEditing {
 /// 什么变了会影响小工具的宽度 / 显示
 enum WidgetChange {
     case nowPlaying, folders, salary
+    /// 系统的语言或 12 / 24 小时制
+    case clock
 
     /// 长相里没有对应的小工具就不必重排：没放的人换歌、改资料夹名都不该动到条
     func affects(_ look: Look) -> Bool {
@@ -114,6 +116,7 @@ enum WidgetChange {
             case .nowPlaying: return item.kind == .nowPlaying
             case .folders:    return item.kind.folderID != nil
             case .salary:     return item.kind == .salary
+            case .clock:      return item.kind == .clock
             }
         }
     }

@@ -27,7 +27,9 @@ enum TaskbarWidgets {
             text = prefs.startFolders.first { $0.id == id }.map { labelWidth($0.name.isEmpty ? "未命名" : $0.name, size: size) }
         case .salary:
             text = salaryTextWidth(prefs.salary, size: size)
-        case .apps, .start, .search, .systemStats, .clock:
+        case .clock:
+            text = clockTextWidth(m.look.options(for: kind))
+        case .apps, .start, .search, .systemStats:
             break
         }
         return m.widget(kind, text: text, hasTrack: track != nil)
@@ -52,6 +54,20 @@ enum TaskbarWidgets {
         return ceil(("本月" as NSString).size(withAttributes: [.font: small]).width) + 3
             + ceil(amount.size(withAttributes: [.font: mono]).width) + 3
     }
+
+    /// 时钟全年最宽时的字宽（未缩放）。样本有一百多个，量过的记着；系统的语言或时制变了要清掉
+    private static func clockTextWidth(_ options: WidgetOptions) -> CGFloat {
+        let key = "\(options.fontSize) \(options.showDate) \(options.showWeekday)"
+        if let width = clockWidths[key] { return width }
+        let font = NSFont.monospacedDigitSystemFont(ofSize: options.fontSize, weight: .medium)
+        let width = ClockText.widthSamples(showDate: options.showDate, showWeekday: options.showWeekday,
+                                           locale: .autoupdatingCurrent)
+            .map { ceil(($0 as NSString).size(withAttributes: [.font: font]).width) }.max()! + 3
+        clockWidths[key] = width
+        return width
+    }
+    private static var clockWidths: [String: CGFloat] = [:]
+    static func localeChanged() { clockWidths = [:] }
 }
 
 extension LookMetrics {
@@ -144,8 +160,10 @@ struct TaskbarWidgetContent: View {
 
     var body: some View {
         switch kind {
-        case .apps, .start, .search, .clock:
+        case .apps, .start, .search:
             EmptyView()
+        case .clock:
+            ClockWidgetView(catalog: catalog)
         case .nowPlaying:
             NowPlayingWidgetView(catalog: catalog, prefs: prefs)
         case .systemStats:
@@ -468,6 +486,73 @@ struct SalaryWidgetView: View {
         let today = SalaryMath.format(SalaryMath.earnedToday(c, at: ticker.now, calendar: .current), c)
         let month = SalaryMath.format(SalaryMath.earnedMonth(c, at: ticker.now, calendar: .current), c)
         return "今天 \(today)　本月 \(month)　按一下切換"
+    }
+}
+
+/// 时钟的钟：有时钟在显示（引用计数 > 0）才跑，每分钟整醒一次；唤醒、改系统时间、换时区或语言立刻重算
+@MainActor
+final class ClockTicker: ObservableObject {
+    static let shared = ClockTicker()
+
+    @Published private(set) var now = Date()
+
+    private var users = 0
+    private var timer: Timer?
+    private var changes: AnyCancellable?
+
+    private init() {}
+
+    func retain() {
+        users += 1
+        guard users == 1 else { return }
+        let center = NotificationCenter.default
+        changes = Publishers.Merge4(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification),
+                                    center.publisher(for: .NSSystemClockDidChange),
+                                    center.publisher(for: .NSSystemTimeZoneDidChange),
+                                    center.publisher(for: NSLocale.currentLocaleDidChangeNotification))
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.tick() }
+        tick()
+    }
+
+    func release() {
+        users = max(0, users - 1)
+        guard users == 0 else { return }
+        timer?.invalidate()
+        timer = nil
+        changes = nil
+    }
+
+    private func tick() {
+        now = Date()
+        timer?.invalidate()
+        let t = Timer(fire: ClockText.nextMinute(after: now), interval: 0, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.tick() }
+        }
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
+    }
+}
+
+/// 时钟：日期、星期可以各自关掉，时间跟系统的 12 / 24 小时制。宽度按全年最宽的那个估，不会每分钟变
+struct ClockWidgetView: View {
+    @ObservedObject var catalog: AppCatalog
+    @ObservedObject var ticker = ClockTicker.shared
+
+    @Environment(\.lookMetrics) private var m
+
+    var body: some View {
+        let options = m.look.options(for: .clock)
+        Text(ClockText.string(ticker.now, showDate: options.showDate, showWeekday: options.showWeekday,
+                              locale: .autoupdatingCurrent, timeZone: .autoupdatingCurrent))
+            .font(.system(size: m.font(12, for: .clock), weight: .medium).monospacedDigit())
+            .lineLimit(1)
+            .padding(.horizontal, m.s(8))
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .widgetHover(catalog)
+            .help("按一下開啟「行事曆」")
+            .onAppear { ticker.retain() }
+            .onDisappear { ticker.release() }
     }
 }
 

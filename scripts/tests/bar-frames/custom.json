@@ -1,6 +1,6 @@
 {
   "barHeight" : 50,
-  "barWidth" : 957,
+  "barWidth" : 1136,
   "buttons" : {
     "com.apple.finder" : 89,
     "com.apple.iCal" : 40,
@@ -9,7 +9,7 @@
     "com.apple.Notes#2" : 212,
     "com.apple.Safari" : 86
   },
-  "fixed" : 306,
+  "fixed" : 485,
   "frames" : {
     "__resize__" : [
       116,
@@ -27,6 +27,12 @@
       66,
       0,
       50,
+      50
+    ],
+    "clock1" : [
+      973,
+      0,
+      163,
       50
     ],
     "com.apple.finder" : [

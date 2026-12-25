@@ -47,6 +47,7 @@ do {
     check(WidgetChange.folders.affects(look(.folder(UUID()))), "relayoutOnRenameWithFolder")
     check(WidgetChange.salary.affects(look(.salary)), "relayoutOnSalaryWithSalary")
     check(!WidgetChange.nowPlaying.affects(look(.systemStats)), "relayoutStatsIgnoresTrack")
+    check(WidgetChange.clock.affects(look(.clock)) && !WidgetChange.clock.affects(look(.salary)), "relayoutOnLocaleWithClock")
 }
 
 // MARK: 薪水累积器

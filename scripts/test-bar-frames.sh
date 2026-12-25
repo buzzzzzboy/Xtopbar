@@ -24,8 +24,10 @@ run_case() {
   [ -n "$2" ] && switch="--from-other-look"
   defaults delete "$suite" >/dev/null 2>&1
   defaults import "$suite" "$DIR/$1.plist" || return 1
+  # 时钟的宽跟系统语言和时制走，固定下来，换一台 Mac 跑也一样
   # 正常一两秒就结束；卡住的话 20 秒后收掉
   perl -e 'alarm 20; exec @ARGV' "$BIN" --defaults-suite "$suite" --dump-bar-frames "$OUT/$name.json" $switch \
+    -AppleLocale zh_TW -AppleLanguages "(zh-Hant-TW)" -AppleICUForce24HourTime YES \
     >"$OUT/$name.log" 2>&1
   local status=$?
   # delete 只清内容，会留下一个空的 plist，一起拿掉

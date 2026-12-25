@@ -496,17 +496,21 @@ final class TabBarController: TabBarHost {
             }
             .store(in: &cancellables)
 
-        // 正在播放的播放器开 / 关、换歌（宽度跟着歌名走）、资料夹改名或换了一套内容、薪水的位数变了：
+        // 正在播放的播放器开 / 关、换歌（宽度跟着歌名走）、资料夹改名或换了一套内容、薪水的位数变了、
+        // 系统语言或时制变了（时钟的宽度跟着变）：
         // 宽度变了，重新判断合并、重算条宽。长相里没有对应的小工具就不重排
-        Publishers.Merge4(
+        Publishers.Merge5(
             NowPlaying.shared.$playerRunning.dropFirst().removeDuplicates().map { _ in WidgetChange.nowPlaying },
             NowPlaying.shared.$track.map { $0?.title }.removeDuplicates().dropFirst().map { _ in WidgetChange.nowPlaying },
             prefs.$startFolders.map { Dictionary($0.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }) }
                 .removeDuplicates().dropFirst().map { _ in WidgetChange.folders },
             // 薪水累积器：只有月薪位数 / 币别 / 小数位数改了才变宽；切换今天 / 本月、隐藏金额都不重排
-            prefs.$salary.map(SalaryMath.widthSample).removeDuplicates().dropFirst().map { _ in WidgetChange.salary })
+            prefs.$salary.map(SalaryMath.widthSample).removeDuplicates().dropFirst().map { _ in WidgetChange.salary },
+            NotificationCenter.default.publisher(for: NSLocale.currentLocaleDidChangeNotification)
+                .map { _ in WidgetChange.clock })
             .receive(on: RunLoop.main)
             .sink { [weak self] change in
+                if change == .clock { TaskbarWidgets.localeChanged() }
                 guard let self, change.affects(self.prefs.look) else { return }
                 self.catalog.invalidateLayout()
                 self.syncContent()
@@ -1399,7 +1403,7 @@ final class TabBarController: TabBarHost {
     func pressWidget(_ widget: LookItem.Kind, part: WidgetPart) {
         TTLog("pressWidget \(widget.rawValue) \(part)")
         switch widget {
-        case .apps, .start, .search, .clock:
+        case .apps, .start, .search:
             break
         case .nowPlaying:
             let np = NowPlaying.shared
@@ -1409,9 +1413,9 @@ final class TabBarController: TabBarHost {
             case .next: if np.track != nil { np.next() }
             }
         case .systemStats:
-            if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.ActivityMonitor") {
-                NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
-            }
+            openApp("com.apple.ActivityMonitor")
+        case .clock:
+            openApp("com.apple.iCal")
         case .salary:
             prefs.salary.showMonth.toggle()
         case .folder(let id):
@@ -1421,6 +1425,11 @@ final class TabBarController: TabBarHost {
                                 width: r.width, height: r.height)
             folderWidget.toggle(folderID: id, anchor: anchor, barFrame: panel.frame)
         }
+    }
+
+    private func openApp(_ bundleID: String) {
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return }
+        NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
     }
 
     func toggleWebSearch() {

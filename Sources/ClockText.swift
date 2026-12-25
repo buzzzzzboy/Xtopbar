@@ -10,16 +10,19 @@ enum ClockText {
             .map { $0.string(from: date) }.joined(separator: " ")
     }
 
-    /// 估宽用的样本：一周七天 × 早晚各一个两位数的时间，取最宽的，数字跳动时宽度不变
+    /// 估宽用的样本：每个月 × 每个星期几 × 上下午，日期和时间都是两位数。数字用等宽字体画，
+    /// 所以取最宽的一个就够全年用，数字跳动、换月份时宽度都不变。没显示的部分不必逐一列
     static func widthSamples(showDate: Bool, showWeekday: Bool, locale: Locale) -> [String] {
         let utc = TimeZone(identifier: "UTC")!
         let formatters = formatters(showDate: showDate, showWeekday: showWeekday, locale: locale, timeZone: utc)
-        // 2026-12-20 10:58 UTC（星期日）起
-        let start = Date(timeIntervalSince1970: 1_797_764_280)
-        return (0..<7).flatMap { day in
-            [0, 12].map { hours in
-                let date = start.addingTimeInterval(Double(day * 24 + hours) * 3600)
-                return formatters.map { $0.string(from: date) }.joined(separator: " ")
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = utc
+        return (showDate ? 1...12 : 12...12).flatMap { month in
+            (showWeekday ? 20...26 : 20...20).flatMap { day in
+                [10, 22].map { hour in
+                    let date = calendar.date(from: DateComponents(year: 2026, month: month, day: day, hour: hour, minute: 58))!
+                    return formatters.map { $0.string(from: date) }.joined(separator: " ")
+                }
             }
         }
     }

@@ -186,8 +186,16 @@ private func clockTests() {
     check(weekdayOnly == "Fri 14:30", "clockWeekdayOnly")
     check(ClockText.nextMinute(after: day).timeIntervalSince(day) == 40, "clockNextMinute")
     check(ClockText.nextMinute(after: day.addingTimeInterval(40)).timeIntervalSince(day) == 100, "clockNextMinuteOnTheDot")
-    check(ClockText.widthSamples(showDate: true, showWeekday: true, locale: gb).count == 14
-          && Set(ClockText.widthSamples(showDate: true, showWeekday: true, locale: gb)).count == 14, "clockSamples")
+    // 数字等宽，所以样本只要涵盖每个月 × 每个星期几 × 上下午：全年任何一刻都不会比最宽的样本宽
+    let samples = ClockText.widthSamples(showDate: true, showWeekday: true, locale: gb)
+    let shape = { (s: String) in String(s.filter { !$0.isNumber }) }
+    var uncovered: [String] = []
+    for hours in stride(from: 0, to: 24 * 366, by: 5) {
+        let now = ClockText.string(day.addingTimeInterval(Double(hours) * 3600), showDate: true, showWeekday: true, locale: gb, timeZone: tz)
+        if !samples.contains(where: { shape($0) == shape(now) && $0.count >= now.count }) { uncovered.append(now) }
+    }
+    check(uncovered.isEmpty, "clockSamplesCoverWholeYear \(uncovered.prefix(2))")
+    check(ClockText.widthSamples(showDate: false, showWeekday: false, locale: tw).count == 2, "clockSamplesSkipHiddenParts")
 }
 
 // MARK: - 多套长相
